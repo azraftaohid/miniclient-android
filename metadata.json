@@ -1,0 +1,6 @@
+{
+  "name": "MiniClient",
+  "description": "Client app for browsing, viewing, uploading, downloading, and editing content served by miniserve.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
