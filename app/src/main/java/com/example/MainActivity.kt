@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -174,9 +175,10 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
             ) {
                 if (isTopLevel && useNavRail) {
-                    NavigationRail {
+                    NavigationRail(windowInsets = WindowInsets(0, 0, 0, 0)) {
                         topTabs.forEach { tab ->
                             val selected = when (tab.route) {
                                 ConnectRoute -> currentDest?.hasRoute<ConnectRoute>() == true
