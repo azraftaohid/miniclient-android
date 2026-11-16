@@ -2,8 +2,8 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,27 +56,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.local.ThemeMode
 import com.example.data.local.UserSettings
 import com.example.ui.components.MarkdownDocumentView
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.viewmodel.EditorUiState
 import com.example.util.FileTypeUtils
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun EditorScreen(
     state: EditorUiState,
     settings: UserSettings,
     onBackConfirmed: () -> Unit,
     onFileNameChange: (String) -> Unit,
-    onContentChange: (String) -> Unit,
+    onInsertSymbol: (String) -> Unit,
+    onReplaceNext: (String, String) -> Boolean,
+    onReplaceAll: (String, String) -> Int,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onSaveClick: () -> Unit,
@@ -82,11 +91,7 @@ fun EditorScreen(
     onDismissConflict: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = when (settings.themeMode) {
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
+    val isDark = LocalIsDarkTheme.current
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showFindReplace by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
@@ -98,22 +103,25 @@ fun EditorScreen(
         FileTypeUtils.detectLanguage(state.fileName) == "markdown"
     }
 
+    val currentText = state.textFieldState.text.toString()
+    val hasUnsavedChanges = currentText != state.originalContent ||
+        (state.isNewFile && currentText.isNotEmpty())
+    val undoState = state.textFieldState.undoState
+
     val handleBack = {
-        if (state.hasUnsavedChanges) {
+        if (hasUnsavedChanges) {
             showDiscardDialog = true
         } else {
             onBackConfirmed()
         }
     }
 
-    BackHandler(enabled = state.hasUnsavedChanges) {
+    BackHandler(enabled = hasUnsavedChanges) {
         showDiscardDialog = true
     }
 
     Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding(),
+        modifier = modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
@@ -125,16 +133,16 @@ fun EditorScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val lineCount = state.content.count { it == '\n' } + 1
+                        val lineCount = remember(currentText) { currentText.count { it == '\n' } + 1 }
                         val statusTag = when {
                             state.isSaving -> "Saving…"
-                            state.hasUnsavedChanges -> "Unsaved • $lineCount lines"
-                            else -> "$lineCount lines • ${state.content.length} chars"
+                            hasUnsavedChanges -> "Unsaved • $lineCount lines"
+                            else -> "$lineCount lines • ${currentText.length} chars"
                         }
                         Text(
                             text = statusTag,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (state.hasUnsavedChanges) {
+                            color = if (hasUnsavedChanges) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -156,14 +164,14 @@ fun EditorScreen(
                 actions = {
                     IconButton(
                         onClick = onUndo,
-                        enabled = state.undoStack.isNotEmpty(),
+                        enabled = undoState.canUndo,
                         modifier = Modifier.testTag("editor_undo_button")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
                     }
                     IconButton(
                         onClick = onRedo,
-                        enabled = state.redoStack.isNotEmpty(),
+                        enabled = undoState.canRedo,
                         modifier = Modifier.testTag("editor_redo_button")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
@@ -279,21 +287,13 @@ fun EditorScreen(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
-                                        onClick = {
-                                            if (findQuery.isNotEmpty() && state.content.contains(findQuery)) {
-                                                onContentChange(state.content.replaceFirst(findQuery, replaceQuery))
-                                            }
-                                        },
+                                        onClick = { onReplaceNext(findQuery, replaceQuery) },
                                         enabled = findQuery.isNotEmpty()
                                     ) {
                                         Text("Replace Next")
                                     }
                                     Button(
-                                        onClick = {
-                                            if (findQuery.isNotEmpty() && state.content.contains(findQuery)) {
-                                                onContentChange(state.content.replace(findQuery, replaceQuery))
-                                            }
-                                        },
+                                        onClick = { onReplaceAll(findQuery, replaceQuery) },
                                         enabled = findQuery.isNotEmpty()
                                     ) {
                                         Text("Replace All")
@@ -322,7 +322,7 @@ fun EditorScreen(
 
                     if (showMarkdownPreview && isMarkdown) {
                         MarkdownDocumentView(
-                            markdown = state.content,
+                            markdown = currentText,
                             isDark = isDark,
                             modifier = Modifier
                                 .weight(1f)
@@ -332,7 +332,14 @@ fun EditorScreen(
                         )
                     } else {
                         val vScroll = rememberScrollState()
-                        val lineCount = remember(state.content) { state.content.count { it == '\n' } + 1 }
+                        val lineCount = remember(currentText) { currentText.count { it == '\n' } + 1 }
+                        val gutterMinWidth = remember(lineCount) {
+                            val digits = lineCount.toString().length.coerceAtLeast(2)
+                            (digits * 9 + 16).dp
+                        }
+                        var layoutResultProvider by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
+                        val density = LocalDensity.current
+
                         Row(
                             modifier = Modifier
                                 .weight(1f)
@@ -341,18 +348,53 @@ fun EditorScreen(
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             if (settings.showLineNumbers) {
-                                Text(
-                                    text = (1..lineCount).joinToString("\n"),
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 14.sp,
-                                    lineHeight = 22.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                                    modifier = Modifier.padding(end = 12.dp)
-                                )
+                                DisableSelection {
+                                    val layout = layoutResultProvider?.invoke()
+                                    if (layout != null) {
+                                        val totalHeightDp = with(density) { layout.size.height.toDp() }
+                                        Box(
+                                            modifier = Modifier
+                                                .width(gutterMinWidth)
+                                                .height(totalHeightDp)
+                                                .padding(end = 12.dp)
+                                        ) {
+                                            var lineNum = 1
+                                            for (vLine in 0 until layout.lineCount) {
+                                                val isLogicalStart = vLine == 0 ||
+                                                    runCatching {
+                                                        val startOffset = layout.getLineStart(vLine)
+                                                        startOffset > 0 && currentText.getOrNull(startOffset - 1) == '\n'
+                                                    }.getOrDefault(true)
+                                                if (isLogicalStart) {
+                                                    val topPx = layout.getLineTop(vLine).roundToInt()
+                                                    Text(
+                                                        text = "$lineNum",
+                                                        fontFamily = JetBrainsMonoFontFamily,
+                                                        fontSize = 14.sp,
+                                                        lineHeight = 22.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                                        modifier = Modifier.offset { IntOffset(0, topPx) }
+                                                    )
+                                                    lineNum++
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            text = (1..lineCount).joinToString("\n"),
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 14.sp,
+                                            lineHeight = 22.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier
+                                                .width(gutterMinWidth)
+                                                .padding(end = 12.dp)
+                                        )
+                                    }
+                                }
                             }
                             BasicTextField(
-                                value = state.content,
-                                onValueChange = onContentChange,
+                                state = state.textFieldState,
                                 textStyle = TextStyle(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 14.sp,
@@ -360,30 +402,34 @@ fun EditorScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                onTextLayout = { getResult ->
+                                    layoutResultProvider = getResult
+                                },
+                                decorator = { innerTextField ->
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        if (currentText.isEmpty()) {
+                                            Text(
+                                                text = "Start typing file content…",
+                                                style = TextStyle(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 14.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                                )
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .testTag("editor_text_field")
-                            ) { innerTextField ->
-                                if (state.content.isEmpty()) {
-                                    Text(
-                                        text = "Start typing file content…",
-                                        style = TextStyle(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 14.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                        )
-                                    )
-                                }
-                                innerTextField()
-                            }
+                            )
                         }
 
                         HorizontalDivider()
                         SymbolAccessoryBar(
-                            onInsertSymbol = { sym ->
-                                onContentChange(state.content + sym)
-                            }
+                            onInsertSymbol = onInsertSymbol
                         )
                     }
                 }
@@ -423,7 +469,11 @@ fun EditorScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = state.conflictMessage + " You can save under a new filename" +
-                            if (!state.rmAction.isNullOrBlank()) " or delete and re-upload." else ".",
+                            if (!state.rmAction.isNullOrBlank()) {
+                                " or delete the existing file first and upload your edited version."
+                            } else {
+                                "."
+                            },
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(

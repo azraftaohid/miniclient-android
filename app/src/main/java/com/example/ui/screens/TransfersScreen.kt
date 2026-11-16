@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,7 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.TransferDirection
@@ -74,6 +72,7 @@ private enum class TransferFilter(val label: String) {
 fun TransfersScreen(
     transfers: List<TransferItem>,
     onCancelTransfer: (String) -> Unit,
+    onCancelAllTransfers: () -> Unit = {},
     onRetryTransfer: (String) -> Unit,
     onClearFinished: () -> Unit,
     modifier: Modifier = Modifier
@@ -86,6 +85,12 @@ fun TransfersScreen(
             TransferFilter.ALL -> transfers
             TransferFilter.UPLOADS -> transfers.filter { it.direction == TransferDirection.UPLOAD }
             TransferFilter.DOWNLOADS -> transfers.filter { it.direction == TransferDirection.DOWNLOAD }
+        }
+    }
+
+    val hasActiveOrQueued = remember(transfers) {
+        transfers.any {
+            it.status == TransferStatus.ACTIVE || it.status == TransferStatus.QUEUED
         }
     }
 
@@ -105,6 +110,16 @@ fun TransfersScreen(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 title = { Text("Transfers") },
                 actions = {
+                    if (hasActiveOrQueued) {
+                        TextButton(
+                            onClick = onCancelAllTransfers,
+                            modifier = Modifier.testTag("transfers_cancel_all")
+                        ) {
+                            Icon(Icons.Filled.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Cancel All")
+                        }
+                    }
                     if (hasFinished) {
                         TextButton(
                             onClick = onClearFinished,
@@ -271,15 +286,23 @@ private fun TransferItemCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val byteSummary = if (item.totalBytes > 0L) {
-                        "${FileTypeUtils.formatBytes(item.bytesTransferred)} / ${FileTypeUtils.formatBytes(item.totalBytes)}"
-                    } else if (item.bytesTransferred > 0L) {
-                        FileTypeUtils.formatBytes(item.bytesTransferred)
+                    val baseSummary = when {
+                        item.totalBytes > 0L ->
+                            "${FileTypeUtils.formatBytes(item.bytesTransferred)} / ${FileTypeUtils.formatBytes(item.totalBytes)}"
+                        item.bytesTransferred > 0L ->
+                            FileTypeUtils.formatBytes(item.bytesTransferred)
+                        item.status == TransferStatus.ACTIVE ->
+                            "Transferring…"
+                        else ->
+                            item.status.name.lowercase().replaceFirstChar { it.uppercase() }
+                    }
+                    val speedStr = if (item.status == TransferStatus.ACTIVE && item.bytesPerSecond > 0L) {
+                        " • ${FileTypeUtils.formatSpeed(item.bytesPerSecond)}"
                     } else {
-                        item.status.name.lowercase().replaceFirstChar { it.uppercase() }
+                        ""
                     }
                     Text(
-                        text = byteSummary,
+                        text = baseSummary + speedStr,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -308,7 +331,7 @@ private fun TransferItemCard(
 
             if (item.status == TransferStatus.ACTIVE || item.status == TransferStatus.QUEUED) {
                 val fraction = item.progressFraction
-                if (fraction != null) {
+                if (fraction != null && item.status == TransferStatus.ACTIVE) {
                     LinearProgressIndicator(
                         progress = { fraction },
                         modifier = Modifier.fillMaxWidth()

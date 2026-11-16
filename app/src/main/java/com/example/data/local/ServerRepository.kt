@@ -1,25 +1,33 @@
 package com.example.data.local
 
+import com.example.data.network.MiniserveClient
 import kotlinx.coroutines.flow.Flow
 
 class ServerRepository(private val dao: ServerProfileDao) {
     val savedServers: Flow<List<ServerProfile>> = dao.observeAll()
 
     suspend fun saveOrUpdate(profile: ServerProfile): Long {
-        if (profile.id != 0L) {
-            dao.update(profile)
-            return profile.id
+        val normalizedUrl = MiniserveClient.normalizeEndpointUrl(profile.baseUrl)
+        val normalizedProfile = profile.copy(baseUrl = normalizedUrl)
+        val existingByUrl = dao.findByUrl(normalizedUrl)
+
+        if (normalizedProfile.id != 0L) {
+            if (existingByUrl != null && existingByUrl.id != normalizedProfile.id) {
+                dao.deleteById(existingByUrl.id)
+            }
+            dao.update(normalizedProfile)
+            return normalizedProfile.id
         }
-        val existing = dao.findByUrl(profile.baseUrl)
-        return if (existing != null) {
-            val updated = profile.copy(
-                id = existing.id,
+
+        return if (existingByUrl != null) {
+            val updated = normalizedProfile.copy(
+                id = existingByUrl.id,
                 lastConnectedAt = System.currentTimeMillis()
             )
             dao.update(updated)
-            existing.id
+            existingByUrl.id
         } else {
-            dao.insert(profile)
+            dao.insert(normalizedProfile)
         }
     }
 

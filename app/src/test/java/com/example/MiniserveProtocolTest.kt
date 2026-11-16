@@ -121,6 +121,7 @@ class MiniserveProtocolTest {
     @Test
     fun `file type classification and endpoint normalization`() {
         assertEquals("http://192.168.1.20:8080", MiniserveClient.normalizeEndpointUrl("192.168.1.20:8080"))
+        assertEquals("http://192.168.1.20:8080", MiniserveClient.normalizeEndpointUrl("http://192.168.1.20:8080/"))
         assertEquals("https://files.local", MiniserveClient.normalizeEndpointUrl("https://files.local"))
 
         assertEquals(ViewerKind.MARKDOWN, FileTypeUtils.classifyFile("README.md"))
@@ -136,6 +137,41 @@ class MiniserveProtocolTest {
         assertTrue(FileTypeUtils.isEditableText("Cargo.toml"))
         assertFalse(FileTypeUtils.isEditableText("photo.png"))
         assertEquals("1.0 KiB", FileTypeUtils.formatBytes(1024))
+        assertEquals("1.0 KiB/s", FileTypeUtils.formatSpeed(1024))
+    }
+
+    @Test
+    fun `preserves literal plus signs in relative paths and computes sha256 with size`() {
+        val sampleHtml = """
+            <!DOCTYPE html>
+            <html>
+            <body>
+              <table>
+                <tbody>
+                  <tr class="entry-type-file">
+                    <td><a class="file" href="/src/c++_utils%20v1.cpp">c++_utils v1.cpp</a></td>
+                    <td class="size-cell">1.0 KiB</td>
+                    <td class="date-cell"><span>2026-01-11 09:30</span></td>
+                    <td class="actions-cell"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val listing = MiniserveHtmlParser.parseDirectoryListing(
+            html = sampleHtml,
+            currentUrl = "http://127.0.0.1:8080/src",
+            baseUrl = "http://127.0.0.1:8080"
+        )
+        assertEquals(1, listing.entries.size)
+        assertEquals("/src/c++_utils v1.cpp", listing.entries[0].relativePath)
+
+        val payload = "hello miniserve".toByteArray()
+        val (sha, size) = MiniserveClient.sha256AndSize(payload.inputStream())
+        assertEquals(payload.size.toLong(), size)
+        assertEquals(64, sha.length)
     }
 
     @Test
@@ -166,5 +202,12 @@ class MiniserveProtocolTest {
         assertTrue(blocks[3] is MarkdownBlock.CodeBlock && (blocks[3] as MarkdownBlock.CodeBlock).language == "kotlin")
         assertTrue(blocks[4] is MarkdownBlock.MathBlock)
         assertTrue(blocks[5] is MarkdownBlock.Table)
+    }
+
+    @Test
+    fun `user settings defaults to last opened endpoint startup behavior`() {
+        val defaults = com.example.data.local.UserSettings()
+        assertEquals(com.example.data.local.StartupBehavior.LAST_OPENED, defaults.startupBehavior)
+        assertEquals(0L, defaults.startupEndpointId)
     }
 }

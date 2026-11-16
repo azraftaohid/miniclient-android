@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,7 +45,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.util.SyntaxHighlighter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 sealed interface MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock
@@ -58,6 +61,11 @@ sealed interface MarkdownBlock {
     data class Table(val headers: List<String>, val rows: List<List<String>>) : MarkdownBlock
     data object Divider : MarkdownBlock
 }
+
+private val headingRegex = Regex("""^(#{1,6})\s+(.*)$""")
+private val taskRegex = Regex("""^[-*+]\s+\[([ xX])\]\s+(.*)$""")
+private val bulletRegex = Regex("""^[-*+]\s+(.*)$""")
+private val orderedRegex = Regex("""^(\d+\.)\s+(.*)$""")
 
 fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
     val lines = markdown.replace("\r\n", "\n").split("\n")
@@ -73,7 +81,6 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
 
-        // Fenced code block (or ```math)
         if (trimmed.startsWith("```")) {
             val lang = trimmed.removePrefix("```").trim().lowercase()
             i++
@@ -92,7 +99,6 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
 
-        // Display Math block $$ ... $$
         if (trimmed.startsWith("$$")) {
             if (trimmed.length > 4 && trimmed.endsWith("$$")) {
                 blocks.add(MarkdownBlock.MathBlock(trimmed.removeSurrounding("$$").trim()))
@@ -114,15 +120,13 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
 
-        // Horizontal rule
         if (trimmed == "---" || trimmed == "***" || trimmed == "___") {
             blocks.add(MarkdownBlock.Divider)
             i++
             continue
         }
 
-        // Headings
-        val headingMatch = Regex("""^(#{1,6})\s+(.*)$""").matchEntire(trimmed)
+        val headingMatch = headingRegex.matchEntire(trimmed)
         if (headingMatch != null) {
             blocks.add(
                 MarkdownBlock.Heading(
@@ -134,7 +138,6 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
 
-        // GFM Table
         if (trimmed.contains('|') && i + 1 < lines.size && isTableSeparator(lines[i + 1])) {
             val headers = splitTableRow(trimmed)
             i += 2
@@ -147,7 +150,6 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
 
-        // Blockquote
         if (trimmed.startsWith(">")) {
             val quoteLines = mutableListOf<String>()
             while (i < lines.size && lines[i].trim().startsWith(">")) {
@@ -158,8 +160,7 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
 
-        // Task list item
-        val taskMatch = Regex("""^[-*+]\s+\[([ xX])\]\s+(.*)$""").matchEntire(trimmed)
+        val taskMatch = taskRegex.matchEntire(trimmed)
         if (taskMatch != null) {
             blocks.add(
                 MarkdownBlock.TaskItem(
@@ -171,16 +172,14 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
 
-        // Bullet item
-        val bulletMatch = Regex("""^[-*+]\s+(.*)$""").matchEntire(trimmed)
+        val bulletMatch = bulletRegex.matchEntire(trimmed)
         if (bulletMatch != null) {
             blocks.add(MarkdownBlock.BulletItem(bulletMatch.groupValues[1]))
             i++
             continue
         }
 
-        // Ordered list item
-        val orderedMatch = Regex("""^(\d+\.)\s+(.*)$""").matchEntire(trimmed)
+        val orderedMatch = orderedRegex.matchEntire(trimmed)
         if (orderedMatch != null) {
             blocks.add(
                 MarkdownBlock.BulletItem(
@@ -192,7 +191,6 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
 
-        // Paragraph: coalesce consecutive non-block lines
         val paraLines = mutableListOf<String>()
         while (i < lines.size) {
             val cur = lines[i].trim()
@@ -202,8 +200,8 @@ fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
                 cur.startsWith("$$") ||
                 cur.startsWith(">") ||
                 cur == "---" || cur == "***" || cur == "___" ||
-                Regex("""^[-*+]\s+.*""").matches(cur) ||
-                Regex("""^\d+\.\s+.*""").matches(cur) ||
+                bulletRegex.matches(cur) ||
+                orderedRegex.matches(cur) ||
                 (cur.contains('|') && i + 1 < lines.size && isTableSeparator(lines[i + 1]))
             ) {
                 break
@@ -241,9 +239,13 @@ private fun splitTableRow(row: String): List<String> {
 fun MarkdownDocumentView(
     markdown: String,
     modifier: Modifier = Modifier,
-    isDark: Boolean = isSystemInDarkTheme()
+    isDark: Boolean = LocalIsDarkTheme.current
 ) {
-    val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+    val blocks by produceState(initialValue = emptyList(), markdown) {
+        value = withContext(Dispatchers.Default) {
+            parseMarkdownBlocks(markdown)
+        }
+    }
     val clipboard = LocalClipboardManager.current
     val inlineCodeBg = MaterialTheme.colorScheme.surfaceVariant
     val linkColor = MaterialTheme.colorScheme.secondary
@@ -315,8 +317,15 @@ fun MarkdownDocumentView(
                     }
 
                     is MarkdownBlock.CodeBlock -> {
-                        val highlighted = remember(block.code, block.language, isDark) {
-                            SyntaxHighlighter.highlight(block.code, block.language, isDark)
+                        val highlighted by produceState(
+                            initialValue = AnnotatedString(block.code),
+                            block.code,
+                            block.language,
+                            isDark
+                        ) {
+                            value = withContext(Dispatchers.Default) {
+                                SyntaxHighlighter.highlight(block.code, block.language, isDark)
+                            }
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -489,7 +498,6 @@ private fun formatInlineMarkdown(
         var idx = 0
         while (idx < text.length) {
             when {
-                // Inline code `...`
                 text[idx] == '`' -> {
                     val end = text.indexOf('`', idx + 1)
                     if (end > idx) {
@@ -509,7 +517,6 @@ private fun formatInlineMarkdown(
                         idx++
                     }
                 }
-                // Bold **...**
                 text.startsWith("**", idx) -> {
                     val end = text.indexOf("**", idx + 2)
                     if (end > idx) {
@@ -522,7 +529,6 @@ private fun formatInlineMarkdown(
                         idx += 2
                     }
                 }
-                // Strikethrough ~~...~~
                 text.startsWith("~~", idx) -> {
                     val end = text.indexOf("~~", idx + 2)
                     if (end > idx) {
@@ -535,7 +541,6 @@ private fun formatInlineMarkdown(
                         idx += 2
                     }
                 }
-                // Italic *...*
                 text[idx] == '*' -> {
                     val end = text.indexOf('*', idx + 1)
                     if (end > idx) {
@@ -548,7 +553,6 @@ private fun formatInlineMarkdown(
                         idx++
                     }
                 }
-                // Markdown link [label](url)
                 text[idx] == '[' -> {
                     val closeBracket = text.indexOf(']', idx + 1)
                     if (closeBracket > idx && closeBracket + 1 < text.length && text[closeBracket + 1] == '(') {
@@ -573,7 +577,6 @@ private fun formatInlineMarkdown(
                         idx++
                     }
                 }
-                // Inline math $...$
                 text[idx] == '$' && (idx == 0 || text[idx - 1] != '\\') -> {
                     val end = text.indexOf('$', idx + 1)
                     if (end > idx + 1 && !text.substring(idx + 1, end).contains('\n')) {

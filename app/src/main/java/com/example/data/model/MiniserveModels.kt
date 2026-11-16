@@ -111,6 +111,7 @@ data class TransferItem(
     val direction: TransferDirection,
     val bytesTransferred: Long = 0L,
     val totalBytes: Long = -1L,
+    val bytesPerSecond: Long = 0L,
     val status: TransferStatus = TransferStatus.QUEUED,
     val remotePath: String = "",
     val savedUriString: String? = null,

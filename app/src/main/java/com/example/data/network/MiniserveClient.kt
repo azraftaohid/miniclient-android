@@ -19,10 +19,12 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 import org.json.JSONObject
+import org.jsoup.Jsoup
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 
 sealed class MiniserveException(message: String, cause: Throwable? = null) : Exception(message, cause) {
@@ -105,11 +107,13 @@ class MiniserveClient {
 
                 if (contentType.contains("text/html", ignoreCase = true)) {
                     val html = response.body?.string().orEmpty()
-                    if (MiniserveHtmlParser.isMiniserveDirectoryHtml(html)) {
-                        return@withContext MiniserveHtmlParser.parseDirectoryListing(
-                            html = html,
+                    val doc = Jsoup.parse(html, finalUrl)
+                    if (MiniserveHtmlParser.isMiniserveDirectoryDocument(doc)) {
+                        val effectiveBase = resolveCanonicalBaseUrl(normalizedBase, finalUrl)
+                        return@withContext MiniserveHtmlParser.parseDirectoryDocument(
+                            doc = doc,
                             currentUrl = finalUrl,
-                            baseUrl = normalizedBase
+                            baseUrl = effectiveBase
                         )
                     }
                 }
@@ -208,24 +212,6 @@ class MiniserveClient {
         }
     }
 
-    suspend fun fetchViewerHtml(
-        endpoint: EndpointConnection,
-        fileUrl: String
-    ): String = withContext(Dispatchers.IO) {
-        val client = OkHttpClientFactory.create(endpoint)
-        val request = Request.Builder().url(fileUrl).get().build()
-        try {
-            client.newCall(request).execute().use { resp ->
-                mapHttpError(resp.code, resp.message)
-                resp.body?.string().orEmpty()
-            }
-        } catch (e: MiniserveException) {
-            throw e
-        } catch (e: IOException) {
-            throw MiniserveException.Network(e.message ?: "Failed to load rendered HTML", e)
-        }
-    }
-
     suspend fun downloadToStream(
         endpoint: EndpointConnection,
         fileUrl: String,
@@ -244,7 +230,7 @@ class MiniserveClient {
             targetBuilder.setQueryParameter("download", "true")
         }
 
-        val client = OkHttpClientFactory.create(endpoint)
+        val client = OkHttpClientFactory.createForStreaming(endpoint)
         val request = Request.Builder().url(targetBuilder.build()).get().build()
         val call = client.newCall(request)
         onCallCreated(call)
@@ -262,6 +248,7 @@ class MiniserveClient {
                         val buffer = ByteArray(16 * 1024)
                         while (true) {
                             coroutineContext.ensureActive()
+                            if (call.isCanceled()) throw IOException("Transfer cancelled")
                             val read = input.read(buffer)
                             if (read == -1) break
                             out.write(buffer, 0, read)
@@ -291,8 +278,9 @@ class MiniserveClient {
         onCallCreated: (Call) -> Unit = {},
         onProgress: (bytesSent: Long, totalBytes: Long) -> Unit
     ) = withContext(Dispatchers.IO) {
-        val client = OkHttpClientFactory.create(endpoint)
+        val client = OkHttpClientFactory.createNoRedirect(endpoint)
         val mediaType = (mimeType ?: "application/octet-stream").toMediaTypeOrNull()
+        val activeCallRef = AtomicReference<Call?>(null)
 
         val streamingBody = object : RequestBody() {
             override fun contentType() = mediaType
@@ -303,6 +291,9 @@ class MiniserveClient {
                     val buffer = ByteArray(16 * 1024)
                     var uploaded = 0L
                     while (true) {
+                        if (activeCallRef.get()?.isCanceled() == true) {
+                            throw IOException("Transfer cancelled")
+                        }
                         val read = input.read(buffer)
                         if (read == -1) break
                         sink.write(buffer, 0, read)
@@ -327,16 +318,15 @@ class MiniserveClient {
             reqBuilder.header("X-File-Hash", sha256Hex)
         }
 
-        val call = client.newCall(reqBuilder.build())
-        onCallCreated(call)
-
         try {
-            call.execute().use { resp ->
-                // Note: miniserve returns 303 See Other -> OkHttp follows redirect -> 200 OK
-                if (resp.code == 303 || resp.isSuccessful) return@withContext
-                val errBody = runCatching { resp.body?.string() }.getOrNull()
-                mapHttpError(resp.code, errBody?.takeIf { it.isNotBlank() } ?: resp.message)
-            }
+            executeMutationStoppingAtSeeOther(
+                noRedirectClient = client,
+                initialRequest = reqBuilder.build(),
+                onCallCreated = { call ->
+                    activeCallRef.set(call)
+                    onCallCreated(call)
+                }
+            )
         } catch (e: MiniserveException) {
             throw e
         } catch (e: IOException) {
@@ -370,7 +360,7 @@ class MiniserveClient {
         mkdirActionUrl: String,
         directoryName: String
     ) = withContext(Dispatchers.IO) {
-        val client = OkHttpClientFactory.create(endpoint)
+        val client = OkHttpClientFactory.createNoRedirect(endpoint)
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("mkdir", directoryName)
@@ -382,11 +372,7 @@ class MiniserveClient {
             .build()
 
         try {
-            client.newCall(request).execute().use { resp ->
-                if (resp.code == 303 || resp.isSuccessful) return@withContext
-                val errBody = runCatching { resp.body?.string() }.getOrNull()
-                mapHttpError(resp.code, errBody?.takeIf { it.isNotBlank() } ?: resp.message)
-            }
+            executeMutationStoppingAtSeeOther(client, request)
         } catch (e: MiniserveException) {
             throw e
         } catch (e: IOException) {
@@ -398,23 +384,55 @@ class MiniserveClient {
         endpoint: EndpointConnection,
         rmActionUrl: String
     ) = withContext(Dispatchers.IO) {
-        val client = OkHttpClientFactory.create(endpoint)
+        val client = OkHttpClientFactory.createNoRedirect(endpoint)
         val request = Request.Builder()
             .url(rmActionUrl)
             .post("".toRequestBody(null))
             .build()
 
         try {
-            client.newCall(request).execute().use { resp ->
-                if (resp.code == 303 || resp.isSuccessful) return@withContext
-                val errBody = runCatching { resp.body?.string() }.getOrNull()
-                mapHttpError(resp.code, errBody?.takeIf { it.isNotBlank() } ?: resp.message)
-            }
+            executeMutationStoppingAtSeeOther(client, request)
         } catch (e: MiniserveException) {
             throw e
         } catch (e: IOException) {
             throw MiniserveException.Network(e.message ?: "Delete failed", e)
         }
+    }
+
+    private fun executeMutationStoppingAtSeeOther(
+        noRedirectClient: okhttp3.OkHttpClient,
+        initialRequest: Request,
+        onCallCreated: (Call) -> Unit = {}
+    ) {
+        var currentRequest = initialRequest
+        var redirectCount = 0
+
+        while (redirectCount <= 5) {
+            val call = noRedirectClient.newCall(currentRequest)
+            onCallCreated(call)
+            call.execute().use { resp ->
+                if (resp.code == 303 || resp.isSuccessful) {
+                    return
+                }
+                if (resp.code in listOf(301, 302, 307, 308)) {
+                    val location = resp.header("Location")?.takeIf { it.isNotBlank() }
+                    val nextUrl = location?.let { currentRequest.url.resolve(it) }
+                    if (nextUrl != null) {
+                        val nextBuilder = currentRequest.newBuilder().url(nextUrl)
+                        if (resp.code == 301 || resp.code == 302) {
+                            nextBuilder.get()
+                        }
+                        currentRequest = nextBuilder.build()
+                        redirectCount++
+                        return@use
+                    }
+                }
+                val errBody = runCatching { resp.body?.string() }.getOrNull()
+                mapHttpError(resp.code, errBody?.takeIf { it.isNotBlank() } ?: resp.message)
+                return
+            }
+        }
+        throw MiniserveException.Network("Too many redirects during server mutation")
     }
 
     private fun mapHttpError(code: Int, message: String) {
@@ -435,13 +453,34 @@ class MiniserveClient {
         fun normalizeEndpointUrl(raw: String): String {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return ""
-            return if (trimmed.startsWith("http://", ignoreCase = true) ||
+            val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) ||
                 trimmed.startsWith("https://", ignoreCase = true)
             ) {
                 trimmed
             } else {
                 "http://$trimmed"
             }
+            val parsed = withScheme.toHttpUrlOrNull() ?: return withScheme.trimEnd('/')
+            val normalizedPath = parsed.encodedPath.trimEnd('/')
+            return parsed.newBuilder()
+                .encodedPath(if (normalizedPath.isEmpty()) "/" else normalizedPath)
+                .build()
+                .toString()
+                .trimEnd('/')
+        }
+
+        fun resolveCanonicalBaseUrl(initialNormalizedBase: String, finalListingUrl: String): String {
+            val baseHttp = initialNormalizedBase.toHttpUrlOrNull() ?: return initialNormalizedBase
+            val finalHttp = finalListingUrl.toHttpUrlOrNull() ?: return initialNormalizedBase
+            if (!baseHttp.host.equals(finalHttp.host, ignoreCase = true)) {
+                return initialNormalizedBase
+            }
+            return baseHttp.newBuilder()
+                .scheme(finalHttp.scheme)
+                .port(finalHttp.port)
+                .build()
+                .toString()
+                .trimEnd('/')
         }
 
         fun sha256Hex(bytes: ByteArray): String {
@@ -450,16 +489,23 @@ class MiniserveClient {
         }
 
         fun sha256Hex(stream: InputStream): String {
+            return sha256AndSize(stream).first
+        }
+
+        fun sha256AndSize(stream: InputStream): Pair<String, Long> {
             val md = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(16 * 1024)
+            var totalRead = 0L
             stream.use { input ->
                 while (true) {
                     val read = input.read(buffer)
                     if (read == -1) break
                     md.update(buffer, 0, read)
+                    totalRead += read
                 }
             }
-            return md.digest().joinToString("") { "%02x".format(it) }
+            val hex = md.digest().joinToString("") { "%02x".format(it) }
+            return hex to totalRead
         }
     }
 }

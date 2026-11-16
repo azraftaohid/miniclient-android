@@ -1,20 +1,21 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,10 +30,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
@@ -72,7 +75,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -88,12 +90,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,11 +121,17 @@ import com.example.data.model.MiniserveEntry
 import com.example.data.model.SortMethod
 import com.example.data.model.SortOrder
 import com.example.data.model.ViewerKind
+import com.example.data.network.OkHttpClientFactory
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.viewmodel.BrowserUiState
 import com.example.util.FileTypeUtils
+import kotlinx.coroutines.flow.distinctUntilChanged
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Request
+import java.io.ByteArrayInputStream
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserScreen(
     state: BrowserUiState,
@@ -143,10 +155,57 @@ fun BrowserScreen(
     onSubmitAuth: (username: String, password: String) -> Unit,
     onDismissAuth: () -> Unit,
     onGoToConnect: () -> Unit,
+    onSaveScrollPosition: (url: String?, index: Int, offset: Int) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val clipboard = LocalClipboardManager.current
     val listing = state.listing
+    val listState = rememberLazyListState()
+    var lastHandledScrollId by rememberSaveable { mutableLongStateOf(0L) }
+
+    LaunchedEffect(state.scrollCommand?.id, listing?.currentUrl) {
+        val cmd = state.scrollCommand
+        if (cmd != null &&
+            cmd.id != lastHandledScrollId &&
+            listing != null &&
+            listing.currentUrl.trimEnd('/') == cmd.targetUrl.trimEnd('/')
+        ) {
+            listState.scrollToItem(cmd.index, cmd.offset)
+            lastHandledScrollId = cmd.id
+        }
+    }
+
+    LaunchedEffect(listing?.currentUrl, lastHandledScrollId, state.scrollCommand?.id, state.isLoading) {
+        val currentUrl = listing?.currentUrl ?: return@LaunchedEffect
+        val cmdId = state.scrollCommand?.id ?: 0L
+        if (!state.isLoading && (cmdId == 0L || lastHandledScrollId == cmdId)) {
+            snapshotFlow {
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            }
+                .distinctUntilChanged()
+                .collect { (idx, off) ->
+                    onSaveScrollPosition(currentUrl, idx, off)
+                }
+        }
+    }
+
+    val navigateWithSavedScroll: (String) -> Unit = { targetUrl ->
+        onSaveScrollPosition(
+            listing?.currentUrl,
+            listState.firstVisibleItemIndex,
+            listState.firstVisibleItemScrollOffset
+        )
+        onNavigateToUrl(targetUrl)
+    }
+
+    val navigateUpWithSavedScroll: () -> Boolean = {
+        onSaveScrollPosition(
+            listing?.currentUrl,
+            listState.firstVisibleItemIndex,
+            listState.firstVisibleItemScrollOffset
+        )
+        onNavigateUp()
+    }
 
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -169,7 +228,7 @@ fun BrowserScreen(
 
     if (listing != null && !listing.isRoot) {
         BackHandler {
-            onNavigateUp()
+            navigateUpWithSavedScroll()
         }
     }
 
@@ -236,7 +295,7 @@ fun BrowserScreen(
                 navigationIcon = {
                     if (listing != null && !listing.isRoot) {
                         IconButton(
-                            onClick = { onNavigateUp() },
+                            onClick = { navigateUpWithSavedScroll() },
                             modifier = Modifier.testTag("browser_back_button")
                         ) {
                             Icon(
@@ -326,192 +385,227 @@ fun BrowserScreen(
             }
         }
     ) { innerPadding ->
-        Box(
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = onRefresh,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+                .padding(innerPadding)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 840.dp)
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
             ) {
-                if (state.isLoading) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 840.dp)
+                ) {
+                    if (state.isLoading && !state.isRefreshing) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
 
-                AnimatedVisibility(visible = showSearchBar || state.searchQuery.isNotBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = state.searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            placeholder = { Text("Search files in this folder…") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
-                            trailingIcon = {
-                                if (state.searchQuery.isNotBlank()) {
-                                    IconButton(onClick = onClearSearch) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Close,
-                                            contentDescription = "Clear search"
+                    AnimatedVisibility(visible = showSearchBar || state.searchQuery.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = state.searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                placeholder = { Text("Filter or search files in this folder…") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                                trailingIcon = {
+                                    if (state.searchQuery.isNotBlank()) {
+                                        IconButton(onClick = onClearSearch) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Close,
+                                                contentDescription = "Clear search"
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("browser_search_input")
+                            )
+                            Button(
+                                onClick = onSubmitSearch,
+                                modifier = Modifier.testTag("browser_search_submit")
+                            ) {
+                                Text("Go")
+                            }
+                        }
+                    }
+
+                    if (listing != null) {
+                        BreadcrumbBar(
+                            listing = listing,
+                            onCrumbClick = { href -> navigateWithSavedScroll(href) }
+                        )
+
+                        CapabilityRow(listing = listing)
+                    }
+
+                    if (!state.errorMessage.isNullOrBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = state.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onRefresh) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
+                    }
+
+                    if (listing != null && listing.singleFileDetected) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            SingleFileModeCard(
+                                listing = listing,
+                                onOpenViewer = {
+                                    onOpenEntryViewer(
+                                        MiniserveEntry(
+                                            name = listing.pageTitle,
+                                            isDirectory = false,
+                                            href = listing.currentUrl,
+                                            relativePath = listing.relativePath
+                                        )
+                                    )
+                                },
+                                onDownload = {
+                                    onDownloadEntry(
+                                        MiniserveEntry(
+                                            name = listing.pageTitle,
+                                            isDirectory = false,
+                                            href = listing.currentUrl,
+                                            relativePath = listing.relativePath
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    } else if (listing != null) {
+                        val displayedEntries = remember(listing.entries, state.dirsFirst, state.searchQuery, state.serverSearchActive) {
+                            val filtered = if (state.searchQuery.isNotBlank() && !state.serverSearchActive) {
+                                val q = state.searchQuery.trim()
+                                listing.entries.filter {
+                                    it.displayName.contains(q, ignoreCase = true)
+                                }
+                            } else {
+                                listing.entries
+                            }
+                            if (state.dirsFirst) {
+                                filtered.sortedBy { if (it.isDirectory) 0 else 1 }
+                            } else {
+                                filtered
+                            }
+                        }
+
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (displayedEntries.isEmpty() && !state.isLoading) {
+                                item {
+                                    Card(
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = if (state.searchQuery.isNotBlank()) {
+                                                "No entries matched \"${state.searchQuery}\"."
+                                            } else {
+                                                "This directory is empty."
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(20.dp)
                                         )
                                     }
                                 }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("browser_search_input")
-                        )
-                        Button(
-                            onClick = onSubmitSearch,
-                            modifier = Modifier.testTag("browser_search_submit")
-                        ) {
-                            Text("Go")
-                        }
-                    }
-                }
-
-                if (listing != null) {
-                    BreadcrumbBar(
-                        listing = listing,
-                        onCrumbClick = { href -> onNavigateToUrl(href) }
-                    )
-
-                    CapabilityRow(listing = listing)
-                }
-
-                if (!state.errorMessage.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = state.errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onRefresh) {
-                                Text("Retry")
-                            }
-                        }
-                    }
-                }
-
-                if (listing != null && listing.singleFileDetected) {
-                    SingleFileModeCard(
-                        listing = listing,
-                        onOpenViewer = {
-                            onOpenEntryViewer(
-                                MiniserveEntry(
-                                    name = listing.pageTitle,
-                                    isDirectory = false,
-                                    href = listing.currentUrl,
-                                    relativePath = listing.relativePath
-                                )
-                            )
-                        },
-                        onDownload = {
-                            onDownloadEntry(
-                                MiniserveEntry(
-                                    name = listing.pageTitle,
-                                    isDirectory = false,
-                                    href = listing.currentUrl,
-                                    relativePath = listing.relativePath
-                                )
-                            )
-                        }
-                    )
-                } else if (listing != null) {
-                    val displayedEntries = remember(listing.entries, state.dirsFirst) {
-                        if (state.dirsFirst) {
-                            listing.entries.sortedBy { if (it.isDirectory) 0 else 1 }
-                        } else {
-                            listing.entries
-                        }
-                    }
-
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (displayedEntries.isEmpty() && !state.isLoading) {
-                            item {
-                                Card(
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = if (state.searchQuery.isNotBlank()) {
-                                            "No entries matched \"${state.searchQuery}\"."
-                                        } else {
-                                            "This directory is empty."
+                            } else {
+                                items(displayedEntries, key = { it.href }) { entry ->
+                                    val resolvedDirSize = if (entry.isDirectory) {
+                                        state.dirSizes[entry.href] ?: entry.sizeDisplay
+                                    } else {
+                                        entry.sizeDisplay
+                                    }
+                                    DirectoryEntryCard(
+                                        entry = entry,
+                                        sizeText = resolvedDirSize,
+                                        uploadEnabled = listing.capabilities.uploadEnabled,
+                                        onClick = {
+                                            if (entry.isDirectory) {
+                                                navigateWithSavedScroll(entry.href)
+                                            } else {
+                                                onOpenEntryViewer(entry)
+                                            }
                                         },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(20.dp)
+                                        onView = { onOpenEntryViewer(entry) },
+                                        onEdit = { onOpenEntryEditor(entry) },
+                                        onDownload = { onDownloadEntry(entry) },
+                                        onCopyUrl = { clipboard.setText(AnnotatedString(entry.href)) },
+                                        onDelete = { pendingDeleteEntry = entry }
                                     )
                                 }
                             }
-                        } else {
-                            items(displayedEntries, key = { it.href }) { entry ->
-                                val resolvedDirSize = if (entry.isDirectory) {
-                                    state.dirSizes[entry.href] ?: entry.sizeDisplay
-                                } else {
-                                    entry.sizeDisplay
-                                }
-                                DirectoryEntryCard(
-                                    entry = entry,
-                                    sizeText = resolvedDirSize,
-                                    uploadEnabled = listing.capabilities.uploadEnabled,
-                                    onClick = {
-                                        if (entry.isDirectory) {
-                                            onNavigateToUrl(entry.href)
-                                        } else {
-                                            onOpenEntryViewer(entry)
-                                        }
-                                    },
-                                    onView = { onOpenEntryViewer(entry) },
-                                    onEdit = { onOpenEntryEditor(entry) },
-                                    onDownload = { onDownloadEntry(entry) },
-                                    onCopyUrl = { clipboard.setText(AnnotatedString(entry.href)) },
-                                    onDelete = { pendingDeleteEntry = entry }
-                                )
-                            }
-                        }
 
-                        if (!listing.readmeHtml.isNullOrBlank()) {
-                            item {
-                                ReadmePreviewCard(
-                                    filename = listing.readmeFilename ?: "README",
-                                    htmlContent = listing.readmeHtml
-                                )
+                            if (!listing.readmeHtml.isNullOrBlank()) {
+                                item {
+                                    ReadmePreviewCard(
+                                        filename = listing.readmeFilename ?: "README",
+                                        htmlContent = listing.readmeHtml,
+                                        baseUrl = listing.currentUrl,
+                                        endpoint = endpoint,
+                                        onNavigateToUrl = navigateWithSavedScroll
+                                    )
+                                }
                             }
+                            item { Spacer(modifier = Modifier.height(72.dp)) }
                         }
-                        item { Spacer(modifier = Modifier.height(72.dp)) }
-                    }
-                } else if (state.isLoading) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                    } else if (state.isLoading) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        )
                     }
                 }
             }
@@ -1029,23 +1123,18 @@ private fun SingleFileModeCard(
         ) {
             Text(
                 text = "Single-File Endpoint",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
+                style = MaterialTheme.typography.titleMedium
             )
             Text(
-                text = listing.pageTitle,
-                style = MaterialTheme.typography.headlineSmall
-            )
-            Text(
-                text = listing.singleFileContentType ?: "miniserve is serving a single file at this URL.",
-                style = MaterialTheme.typography.bodySmall,
+                text = "This miniserve instance is serving \"${listing.pageTitle}\" directly.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = onOpenViewer) {
                     Icon(Icons.Filled.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("View File")
+                    Text("Preview File")
                 }
                 OutlinedButton(onClick = onDownload) {
                     Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1058,10 +1147,16 @@ private fun SingleFileModeCard(
 }
 
 @Composable
-private fun ReadmePreviewCard(filename: String, htmlContent: String) {
-    val bgColor = MaterialTheme.colorScheme.surface
-    val textColorHex = if (bgColor.red < 0.3f) "#E6E1CF" else "#1B2028"
-    val linkColorHex = if (bgColor.red < 0.3f) "#39BAE6" else "#0077B6"
+private fun ReadmePreviewCard(
+    filename: String,
+    htmlContent: String,
+    baseUrl: String,
+    endpoint: EndpointConnection?,
+    onNavigateToUrl: (String) -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    val textColorHex = if (isDark) "#E6E1CF" else "#1B2028"
+    val linkColorHex = if (isDark) "#39BAE6" else "#0077B6"
 
     ElevatedCard(
         shape = MaterialTheme.shapes.medium,
@@ -1079,7 +1174,63 @@ private fun ReadmePreviewCard(filename: String, htmlContent: String) {
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {
+                        settings.javaScriptEnabled = false
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): WebResourceResponse? {
+                                val reqUrl = request?.url?.toString() ?: return null
+                                val active = endpoint ?: return null
+                                val baseHttp = baseUrl.toHttpUrlOrNull() ?: return null
+                                val reqHttp = reqUrl.toHttpUrlOrNull() ?: return null
+                                if (!baseHttp.host.equals(reqHttp.host, ignoreCase = true) ||
+                                    baseHttp.port != reqHttp.port
+                                ) {
+                                    return null
+                                }
+                                return runCatching {
+                                    val client = OkHttpClientFactory.create(active)
+                                    val okReq = Request.Builder().url(reqHttp).get().build()
+                                    val resp = client.newCall(okReq).execute()
+                                    if (!resp.isSuccessful) {
+                                        resp.close()
+                                        return@runCatching null
+                                    }
+                                    val bytes = resp.body?.bytes() ?: ByteArray(0)
+                                    val contentTypeHeader = resp.header("Content-Type") ?: "application/octet-stream"
+                                    val mime = contentTypeHeader.substringBefore(';').trim()
+                                    val charset = contentTypeHeader.substringAfter("charset=", "utf-8").trim()
+                                    WebResourceResponse(mime, charset, ByteArrayInputStream(bytes))
+                                }.getOrNull()
+                            }
+
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val targetUri = request?.url ?: return false
+                                val targetStr = targetUri.toString()
+                                val baseHttp = baseUrl.toHttpUrlOrNull()
+                                val targetHttp = targetStr.toHttpUrlOrNull()
+                                if (baseHttp != null && targetHttp != null &&
+                                    baseHttp.host.equals(targetHttp.host, ignoreCase = true) &&
+                                    baseHttp.port == targetHttp.port
+                                ) {
+                                    onNavigateToUrl(targetStr)
+                                } else {
+                                    runCatching {
+                                        view?.context?.startActivity(
+                                            Intent(Intent.ACTION_VIEW, targetUri).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                        )
+                                    }
+                                }
+                                return true
+                            }
+                        }
                     }
                 },
                 update = { webView ->
@@ -1087,13 +1238,18 @@ private fun ReadmePreviewCard(filename: String, htmlContent: String) {
                         <html><head><style>
                         body { font-family: sans-serif; color: $textColorHex; margin: 0; padding: 0; font-size: 14px; line-height: 1.5; }
                         a { color: $linkColorHex; }
+                        img { max-width: 100%; height: auto; border-radius: 6px; }
                         pre, code { font-family: monospace; background: rgba(128,128,128,0.16); padding: 2px 4px; border-radius: 4px; }
                         pre { padding: 10px; overflow-x: auto; }
                         table { border-collapse: collapse; width: 100%; }
                         th, td { border: 1px solid rgba(128,128,128,0.35); padding: 6px; }
                         </style></head><body>$htmlContent</body></html>
                     """.trimIndent()
-                    webView.loadDataWithBaseURL(null, styled, "text/html", "utf-8", null)
+                    webView.loadDataWithBaseURL(baseUrl, styled, "text/html", "utf-8", null)
+                },
+                onRelease = { webView ->
+                    webView.stopLoading()
+                    webView.destroy()
                 },
                 modifier = Modifier.fillMaxWidth()
             )

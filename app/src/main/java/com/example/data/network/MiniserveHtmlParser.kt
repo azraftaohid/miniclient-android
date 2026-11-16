@@ -15,8 +15,13 @@ object MiniserveHtmlParser {
 
     fun isMiniserveDirectoryHtml(html: String): Boolean {
         val doc = Jsoup.parse(html)
+        return isMiniserveDirectoryDocument(doc)
+    }
+
+    fun isMiniserveDirectoryDocument(doc: Document): Boolean {
         return doc.selectFirst("table thead th.name") != null ||
-            doc.selectFirst("div.title-search-box") != null && doc.selectFirst("div.code-viewer, div.markdown-viewer") == null
+            (doc.selectFirst("div.title-search-box") != null &&
+                doc.selectFirst("div.code-viewer, div.markdown-viewer") == null)
     }
 
     fun isMiniserveViewerHtml(html: String): Boolean {
@@ -30,6 +35,14 @@ object MiniserveHtmlParser {
         baseUrl: String
     ): DirectoryListing {
         val doc = Jsoup.parse(html, currentUrl)
+        return parseDirectoryDocument(doc, currentUrl, baseUrl)
+    }
+
+    fun parseDirectoryDocument(
+        doc: Document,
+        currentUrl: String,
+        baseUrl: String
+    ): DirectoryListing {
         val currentHttpUrl = currentUrl.toHttpUrlOrNull()
         val baseHttpUrl = baseUrl.toHttpUrlOrNull()
 
@@ -232,8 +245,9 @@ object MiniserveHtmlParser {
         } else {
             path
         }
+        // Preserve '+' characters per RFC 3986 path semantics before percent-decoding
         val decoded = runCatching {
-            URLDecoder.decode(rel, Charsets.UTF_8.name())
+            URLDecoder.decode(rel.replace("+", "%2B"), Charsets.UTF_8.name())
         }.getOrDefault(rel)
         return if (decoded.startsWith("/")) decoded else "/$decoded"
     }

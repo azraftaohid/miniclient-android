@@ -10,6 +10,7 @@ data object BrowserRoute
 
 @Serializable
 data class ViewerRoute(
+    val endpointId: Long = 0L,
     val fileUrl: String,
     val fileName: String,
     val relativePath: String,
@@ -21,6 +22,7 @@ data class ViewerRoute(
 
 @Serializable
 data class EditorRoute(
+    val endpointId: Long = 0L,
     val fileUrl: String = "",
     val fileName: String = "untitled.txt",
     val uploadAction: String,

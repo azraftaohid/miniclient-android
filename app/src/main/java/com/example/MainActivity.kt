@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
@@ -20,6 +23,7 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -27,6 +31,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -45,6 +51,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.data.AppContainer
 import com.example.data.model.TransferStatus
 import com.example.ui.navigation.BrowserRoute
 import com.example.ui.navigation.ConnectRoute
@@ -63,11 +70,14 @@ import com.example.ui.viewmodel.MainViewModel
 import com.example.util.FileTypeUtils
 
 class MainActivity : ComponentActivity() {
+
+    private val appContainer: AppContainer by lazy { AppContainer(applicationContext) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val viewModel: MainViewModel = viewModel()
+            val viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory(appContainer))
             val settings by viewModel.userSettings.collectAsStateWithLifecycle()
 
             MiniClientTheme(themeMode = settings.themeMode) {
@@ -81,11 +91,37 @@ private data class TopTab(
     val label: String,
     val icon: ImageVector,
     val route: Any,
-    val tag: String
+    val tag: String,
+    val isSelected: (NavDestination?) -> Boolean
 )
 
 @Composable
+private fun TabBadgeIcon(
+    tab: TopTab,
+    activeTransferCount: Int
+) {
+    if (tab.route == TransfersRoute && activeTransferCount > 0) {
+        BadgedBox(badge = { Badge { Text("$activeTransferCount") } }) {
+            Icon(tab.icon, contentDescription = tab.label)
+        }
+    } else {
+        Icon(tab.icon, contentDescription = tab.label)
+    }
+}
+
+@Composable
 private fun MiniClientApp(viewModel: MainViewModel) {
+    val startupReady by viewModel.startupReady.collectAsStateWithLifecycle()
+    val initialStartRoute by viewModel.initialStartRoute.collectAsStateWithLifecycle()
+
+    if (!startupReady) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {}
+        return
+    }
+
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -117,12 +153,38 @@ private fun MiniClientApp(viewModel: MainViewModel) {
         currentDest.hasRoute<TransfersRoute>() ||
         currentDest.hasRoute<SettingsRoute>()
 
-    val topTabs = listOf(
-        TopTab("Connect", Icons.Filled.CloudQueue, ConnectRoute, "nav_connect"),
-        TopTab("Browse", Icons.Filled.FolderOpen, BrowserRoute, "nav_browse"),
-        TopTab("Transfers", Icons.Filled.SwapVert, TransfersRoute, "nav_transfers"),
-        TopTab("Settings", Icons.Filled.Settings, SettingsRoute, "nav_settings")
-    )
+    val topTabs = remember {
+        listOf(
+            TopTab(
+                label = "Connect",
+                icon = Icons.Filled.CloudQueue,
+                route = ConnectRoute,
+                tag = "nav_connect",
+                isSelected = { it?.hasRoute<ConnectRoute>() == true }
+            ),
+            TopTab(
+                label = "Browse",
+                icon = Icons.Filled.FolderOpen,
+                route = BrowserRoute,
+                tag = "nav_browse",
+                isSelected = { it?.hasRoute<BrowserRoute>() == true }
+            ),
+            TopTab(
+                label = "Transfers",
+                icon = Icons.Filled.SwapVert,
+                route = TransfersRoute,
+                tag = "nav_transfers",
+                isSelected = { it?.hasRoute<TransfersRoute>() == true }
+            ),
+            TopTab(
+                label = "Settings",
+                icon = Icons.Filled.Settings,
+                route = SettingsRoute,
+                tag = "nav_settings",
+                isSelected = { it?.hasRoute<SettingsRoute>() == true }
+            )
+        )
+    }
 
     fun navigateTopTab(route: Any) {
         navController.navigate(route) {
@@ -134,35 +196,28 @@ private fun MiniClientApp(viewModel: MainViewModel) {
         }
     }
 
+    fun onTopTabClick(tab: TopTab) {
+        if (tab.route == BrowserRoute && currentDest?.hasRoute<BrowserRoute>() == true) {
+            viewModel.navigateToRootDirectory()
+        } else {
+            navigateTopTab(tab.route)
+        }
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
 
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (isTopLevel && !useNavRail) {
                     NavigationBar {
                         topTabs.forEach { tab ->
-                            val selected = when (tab.route) {
-                                ConnectRoute -> currentDest?.hasRoute<ConnectRoute>() == true
-                                BrowserRoute -> currentDest?.hasRoute<BrowserRoute>() == true
-                                TransfersRoute -> currentDest?.hasRoute<TransfersRoute>() == true
-                                SettingsRoute -> currentDest?.hasRoute<SettingsRoute>() == true
-                                else -> false
-                            }
                             NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTopTab(tab.route) },
-                                icon = {
-                                    if (tab.route == TransfersRoute && activeTransferCount > 0) {
-                                        BadgedBox(badge = { Badge { Text("$activeTransferCount") } }) {
-                                            Icon(tab.icon, contentDescription = tab.label)
-                                        }
-                                    } else {
-                                        Icon(tab.icon, contentDescription = tab.label)
-                                    }
-                                },
+                                selected = tab.isSelected(currentDest),
+                                onClick = { onTopTabClick(tab) },
+                                icon = { TabBadgeIcon(tab, activeTransferCount) },
                                 label = { Text(tab.label) },
                                 modifier = Modifier.testTag(tab.tag)
                             )
@@ -180,25 +235,10 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                 if (isTopLevel && useNavRail) {
                     NavigationRail(windowInsets = WindowInsets(0, 0, 0, 0)) {
                         topTabs.forEach { tab ->
-                            val selected = when (tab.route) {
-                                ConnectRoute -> currentDest?.hasRoute<ConnectRoute>() == true
-                                BrowserRoute -> currentDest?.hasRoute<BrowserRoute>() == true
-                                TransfersRoute -> currentDest?.hasRoute<TransfersRoute>() == true
-                                SettingsRoute -> currentDest?.hasRoute<SettingsRoute>() == true
-                                else -> false
-                            }
                             NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateTopTab(tab.route) },
-                                icon = {
-                                    if (tab.route == TransfersRoute && activeTransferCount > 0) {
-                                        BadgedBox(badge = { Badge { Text("$activeTransferCount") } }) {
-                                            Icon(tab.icon, contentDescription = tab.label)
-                                        }
-                                    } else {
-                                        Icon(tab.icon, contentDescription = tab.label)
-                                    }
-                                },
+                                selected = tab.isSelected(currentDest),
+                                onClick = { onTopTabClick(tab) },
+                                icon = { TabBadgeIcon(tab, activeTransferCount) },
                                 label = { Text(tab.label) },
                                 modifier = Modifier.testTag(tab.tag)
                             )
@@ -206,10 +246,15 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .imePadding()
+                ) {
                     NavHost(
                         navController = navController,
-                        startDestination = ConnectRoute
+                        startDestination = initialStartRoute
                     ) {
                         composable<ConnectRoute> {
                             ConnectScreen(
@@ -222,11 +267,15 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                                 onPasswordChange = { viewModel.updateConnectForm(password = it) },
                                 onAllowInsecureTlsChange = { viewModel.updateConnectForm(allowInsecureTls = it) },
                                 onConnectClick = {
-                                    viewModel.connectFromForm { navigateTopTab(BrowserRoute) }
+                                    viewModel.connectFromForm {
+                                        navigateTopTab(BrowserRoute)
+                                    }
                                 },
                                 onClearForm = { viewModel.clearConnectForm() },
                                 onSelectSavedServer = { profile ->
-                                    viewModel.connectSavedProfile(profile) { navigateTopTab(BrowserRoute) }
+                                    viewModel.connectSavedProfile(profile) {
+                                        navigateTopTab(BrowserRoute)
+                                    }
                                 },
                                 onEditSavedServer = { profile -> viewModel.editSavedProfile(profile) },
                                 onDeleteSavedServer = { id -> viewModel.deleteSavedProfile(id) }
@@ -234,7 +283,11 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                         }
 
                         composable<BrowserRoute> {
+                            LaunchedEffect(Unit) {
+                                viewModel.ensureBrowserRestored()
+                            }
                             val currentUploadAction = browserState.listing?.capabilities?.uploadAction
+                            val currentEndpointId = activeEndpoint?.id ?: 0L
                             BrowserScreen(
                                 state = browserState,
                                 endpoint = activeEndpoint,
@@ -246,43 +299,45 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                                 onClearSearch = { viewModel.clearSearch() },
                                 onSortChange = { method, order -> viewModel.setSort(method, order) },
                                 onToggleDirsFirst = { viewModel.toggleDirsFirst() },
-                                onOpenEntryViewer = { entry ->
+                                onOpenEntryViewer = { item ->
                                     viewModel.openViewer(
-                                        fileUrl = entry.href,
-                                        fileName = entry.displayName,
-                                        relativePath = entry.relativePath,
-                                        sizeDisplay = entry.sizeDisplay,
-                                        modifiedDate = entry.modifiedDate,
-                                        rmAction = entry.rmAction,
+                                        fileUrl = item.href,
+                                        fileName = item.displayName,
+                                        relativePath = item.relativePath,
+                                        sizeDisplay = item.sizeDisplay,
+                                        modifiedDate = item.modifiedDate,
+                                        rmAction = item.rmAction,
                                         uploadAction = currentUploadAction
                                     )
                                     navController.navigate(
                                         ViewerRoute(
-                                            fileUrl = entry.href,
-                                            fileName = entry.displayName,
-                                            relativePath = entry.relativePath,
-                                            sizeDisplay = entry.sizeDisplay,
-                                            modifiedDate = entry.modifiedDate,
-                                            rmAction = entry.rmAction,
+                                            endpointId = currentEndpointId,
+                                            fileUrl = item.href,
+                                            fileName = item.displayName,
+                                            relativePath = item.relativePath,
+                                            sizeDisplay = item.sizeDisplay,
+                                            modifiedDate = item.modifiedDate,
+                                            rmAction = item.rmAction,
                                             uploadAction = currentUploadAction
                                         )
                                     )
                                 },
-                                onOpenEntryEditor = { entry ->
+                                onOpenEntryEditor = { item ->
                                     val uploadAction = currentUploadAction ?: return@BrowserScreen
                                     viewModel.openEditor(
-                                        fileUrl = entry.href,
-                                        fileName = entry.displayName,
+                                        fileUrl = item.href,
+                                        fileName = item.displayName,
                                         uploadAction = uploadAction,
-                                        rmAction = entry.rmAction,
+                                        rmAction = item.rmAction,
                                         isNewFile = false
                                     )
                                     navController.navigate(
                                         EditorRoute(
-                                            fileUrl = entry.href,
-                                            fileName = entry.displayName,
+                                            endpointId = currentEndpointId,
+                                            fileUrl = item.href,
+                                            fileName = item.displayName,
                                             uploadAction = uploadAction,
-                                            rmAction = entry.rmAction,
+                                            rmAction = item.rmAction,
                                             isNewFile = false
                                         )
                                     )
@@ -297,6 +352,7 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                                     )
                                     navController.navigate(
                                         EditorRoute(
+                                            endpointId = currentEndpointId,
                                             fileUrl = "",
                                             fileName = "notes.md",
                                             uploadAction = uploadAction,
@@ -312,16 +368,26 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                                 onDeleteEntry = { viewModel.deleteEntry(it) },
                                 onSubmitAuth = { user, pass -> viewModel.submitBasicAuthRetry(user, pass) },
                                 onDismissAuth = { viewModel.dismissAuthPrompt() },
-                                onGoToConnect = { navigateTopTab(ConnectRoute) }
+                                onGoToConnect = { navigateTopTab(ConnectRoute) },
+                                onSaveScrollPosition = { url, idx, off ->
+                                    viewModel.saveBrowserScrollPosition(url, idx, off)
+                                }
                             )
                         }
 
                         composable<ViewerRoute> { entry ->
                             val route = entry.toRoute<ViewerRoute>()
+                            LaunchedEffect(route, editorState.editVersion) {
+                                viewModel.ensureViewerLoaded(route)
+                            }
+                            val endpointCachePrefix = remember(activeEndpoint) {
+                                activeEndpoint?.let { "${it.id}:${it.baseUrl}" } ?: "default"
+                            }
                             ViewerScreen(
                                 state = viewerState,
                                 settings = userSettings,
                                 imageLoader = imageLoader,
+                                endpointCachePrefix = endpointCachePrefix,
                                 onBack = { navController.popBackStack() },
                                 onEditClick = {
                                     val uploadAction = route.uploadAction ?: return@ViewerScreen
@@ -334,6 +400,7 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                                     )
                                     navController.navigate(
                                         EditorRoute(
+                                            endpointId = activeEndpoint?.id ?: route.endpointId,
                                             fileUrl = route.fileUrl,
                                             fileName = route.fileName,
                                             uploadAction = uploadAction,
@@ -352,13 +419,19 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                             )
                         }
 
-                        composable<EditorRoute> {
+                        composable<EditorRoute> { entry ->
+                            val route = entry.toRoute<EditorRoute>()
+                            LaunchedEffect(route) {
+                                viewModel.ensureEditorLoaded(route)
+                            }
                             EditorScreen(
                                 state = editorState,
                                 settings = userSettings,
                                 onBackConfirmed = { navController.popBackStack() },
                                 onFileNameChange = { viewModel.updateEditorFileName(it) },
-                                onContentChange = { viewModel.updateEditorContent(it) },
+                                onInsertSymbol = { viewModel.insertSymbolInEditor(it) },
+                                onReplaceNext = { find, rep -> viewModel.replaceNextInEditor(find, rep) },
+                                onReplaceAll = { find, rep -> viewModel.replaceAllInEditor(find, rep) },
                                 onUndo = { viewModel.undoEditor() },
                                 onRedo = { viewModel.redoEditor() },
                                 onSaveClick = { viewModel.saveEditor() },
@@ -372,6 +445,7 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                             TransfersScreen(
                                 transfers = transfers,
                                 onCancelTransfer = { viewModel.cancelTransfer(it) },
+                                onCancelAllTransfers = { viewModel.cancelAllTransfers() },
                                 onRetryTransfer = { viewModel.retryTransfer(it) },
                                 onClearFinished = { viewModel.clearFinishedTransfers() }
                             )
@@ -380,7 +454,10 @@ private fun MiniClientApp(viewModel: MainViewModel) {
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 settings = userSettings,
+                                savedServers = savedServers,
                                 onThemeModeChange = { viewModel.setThemeMode(it) },
+                                onStartupBehaviorChange = { viewModel.setStartupBehavior(it) },
+                                onStartupEndpointChange = { viewModel.setStartupEndpointId(it) },
                                 onDefaultSortChange = { method, order -> viewModel.setDefaultSort(method, order) },
                                 onDirsFirstChange = { viewModel.setDirsFirst(it) },
                                 onWordWrapChange = { viewModel.setWordWrap(it) },

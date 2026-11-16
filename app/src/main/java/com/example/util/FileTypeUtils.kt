@@ -122,4 +122,9 @@ object FileTypeUtils {
             String.format(Locale.US, "%.1f %s", value, units[unitIdx])
         }
     }
+
+    fun formatSpeed(bytesPerSecond: Long): String {
+        if (bytesPerSecond <= 0L) return ""
+        return "${formatBytes(bytesPerSecond)}/s"
+    }
 }

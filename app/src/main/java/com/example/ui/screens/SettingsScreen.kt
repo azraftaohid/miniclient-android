@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,10 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -25,19 +29,28 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.ServerProfile
+import com.example.data.local.StartupBehavior
 import com.example.data.local.ThemeMode
 import com.example.data.local.UserSettings
 import com.example.data.model.SortMethod
 import com.example.data.model.SortOrder
+import com.example.ui.theme.JetBrainsMonoFontFamily
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
+    savedServers: List<ServerProfile> = emptyList(),
     onThemeModeChange: (ThemeMode) -> Unit,
+    onStartupBehaviorChange: (StartupBehavior) -> Unit = {},
+    onStartupEndpointChange: (Long) -> Unit = {},
     onDefaultSortChange: (SortMethod, SortOrder) -> Unit,
     onDirsFirstChange: (Boolean) -> Unit,
     onWordWrapChange: (Boolean) -> Unit,
@@ -67,6 +80,101 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                item {
+                    ElevatedCard(
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Startup Behavior",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Choose what opens automatically when you launch MiniClient.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                StartupBehavior.entries.forEach { behavior ->
+                                    FilterChip(
+                                        selected = settings.startupBehavior == behavior,
+                                        onClick = { onStartupBehaviorChange(behavior) },
+                                        label = { Text(behavior.label) },
+                                        modifier = Modifier.testTag("startup_behavior_${behavior.name.lowercase()}")
+                                    )
+                                }
+                            }
+
+                            if (settings.startupBehavior == StartupBehavior.SPECIFIC_ENDPOINT) {
+                                HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
+                                Text(
+                                    text = "Pinned Startup Endpoint",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (savedServers.isEmpty()) {
+                                    Text(
+                                        text = "No saved endpoints yet. Connect to a miniserve instance on the Connect tab first to select it here.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        savedServers.forEach { profile ->
+                                            val isSelected = settings.startupEndpointId == profile.id
+                                            ListItem(
+                                                headlineContent = {
+                                                    Text(
+                                                        text = profile.name,
+                                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                supportingContent = {
+                                                    Text(
+                                                        text = profile.baseUrl,
+                                                        style = MaterialTheme.typography.bodySmall.copy(
+                                                            fontFamily = JetBrainsMonoFontFamily
+                                                        ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                leadingContent = {
+                                                    RadioButton(
+                                                        selected = isSelected,
+                                                        onClick = null
+                                                    )
+                                                },
+                                                colors = ListItemDefaults.colors(
+                                                    containerColor = if (isSelected) {
+                                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                                                    } else {
+                                                        Color.Transparent
+                                                    }
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(MaterialTheme.shapes.medium)
+                                                    .clickable { onStartupEndpointChange(profile.id) }
+                                                    .testTag("startup_endpoint_${profile.id}")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     ElevatedCard(
                         shape = MaterialTheme.shapes.large,

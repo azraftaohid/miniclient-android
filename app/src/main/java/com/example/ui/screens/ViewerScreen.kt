@@ -5,13 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.webkit.WebView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +19,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -58,10 +60,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,28 +78,38 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import coil.ImageLoader
 import coil.compose.SubcomposeAsyncImage
-import com.example.data.local.ThemeMode
+import coil.request.ImageRequest
 import com.example.data.local.UserSettings
 import com.example.data.model.ViewerKind
 import com.example.ui.components.MarkdownDocumentView
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.viewmodel.ViewerUiState
 import com.example.util.FileTypeUtils
 import com.example.util.SyntaxHighlighter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 private enum class MarkdownTab {
     RENDERED,
-    SOURCE,
-    SERVER_HTML
+    SOURCE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,6 +118,7 @@ fun ViewerScreen(
     state: ViewerUiState,
     settings: UserSettings,
     imageLoader: ImageLoader,
+    endpointCachePrefix: String = "default",
     onBack: () -> Unit,
     onEditClick: () -> Unit,
     onDownloadClick: () -> Unit,
@@ -111,11 +126,7 @@ fun ViewerScreen(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val isDark = when (settings.themeMode) {
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
+    val isDark = LocalIsDarkTheme.current
 
     var wordWrap by remember(settings.wordWrapInViewer) { mutableStateOf(settings.wordWrapInViewer) }
     var showSearch by remember { mutableStateOf(false) }
@@ -290,14 +301,6 @@ fun ViewerScreen(
                                 label = { Text("Source") },
                                 modifier = Modifier.testTag("md_tab_source")
                             )
-                            if (!state.serverRenderedHtml.isNullOrBlank()) {
-                                FilterChip(
-                                    selected = mdTab == MarkdownTab.SERVER_HTML,
-                                    onClick = { mdTab = MarkdownTab.SERVER_HTML },
-                                    label = { Text("Server View") },
-                                    modifier = Modifier.testTag("md_tab_server")
-                                )
-                            }
                         }
 
                         when (mdTab) {
@@ -326,25 +329,6 @@ fun ViewerScreen(
                                         searchQuery = ""
                                     },
                                     onCopyAll = { clipboard.setText(AnnotatedString(state.rawText.orEmpty())) }
-                                )
-                            }
-                            MarkdownTab.SERVER_HTML -> {
-                                AndroidView(
-                                    factory = { ctx ->
-                                        WebView(ctx).also { webView ->
-                                            webView.settings.javaScriptEnabled = false
-                                        }
-                                    },
-                                    update = { webView ->
-                                        webView.loadDataWithBaseURL(
-                                            state.fileUrl,
-                                            state.serverRenderedHtml.orEmpty(),
-                                            "text/html",
-                                            "utf-8",
-                                            null
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
                         }
@@ -376,7 +360,8 @@ fun ViewerScreen(
                     ZoomableImageViewer(
                         imageUrl = state.fileUrl,
                         contentDescription = state.fileName,
-                        imageLoader = imageLoader
+                        imageLoader = imageLoader,
+                        cacheKey = "$endpointCachePrefix:${state.fileUrl}"
                     )
                 }
 
@@ -401,6 +386,13 @@ fun ViewerScreen(
     }
 }
 
+private data class ProcessedCodeDocument(
+    val highlighted: AnnotatedString,
+    val lines: List<String>,
+    val maxLineLength: Int,
+    val isLargeFile: Boolean
+)
+
 @Composable
 private fun CodeViewerBody(
     text: String,
@@ -416,12 +408,42 @@ private fun CodeViewerBody(
     modifier: Modifier = Modifier
 ) {
     val language = remember(fileName) { FileTypeUtils.detectLanguage(fileName) }
-    val highlighted = remember(text, language, isDark, searchQuery) {
-        SyntaxHighlighter.highlight(text, language, isDark, searchQuery)
+
+    val processed by produceState(
+        initialValue = ProcessedCodeDocument(
+            highlighted = AnnotatedString(if (text.length <= 150_000) text else ""),
+            lines = emptyList(),
+            maxLineLength = 80,
+            isLargeFile = text.length > 150_000
+        ),
+        text,
+        language,
+        isDark,
+        searchQuery
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val splitLines = text.split("\n")
+            val maxLen = splitLines.maxOfOrNull { it.length } ?: 80
+            val large = text.length > 150_000
+            val highlightedText = if (large) {
+                AnnotatedString("")
+            } else {
+                SyntaxHighlighter.highlight(text, language, isDark, searchQuery)
+            }
+            ProcessedCodeDocument(
+                highlighted = highlightedText,
+                lines = splitLines,
+                maxLineLength = maxLen,
+                isLargeFile = large
+            )
+        }
     }
-    val lines = remember(text) { text.split("\n") }
-    val vScroll = rememberScrollState()
-    val hScroll = rememberScrollState()
+
+    val lineCount = if (processed.lines.isNotEmpty()) processed.lines.size else remember(text) { text.count { it == '\n' } + 1 }
+    val gutterMinWidth = remember(lineCount) {
+        val digits = lineCount.toString().length.coerceAtLeast(2)
+        (digits * 9 + 16).dp
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(visible = showSearch) {
@@ -458,7 +480,7 @@ private fun CodeViewerBody(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${language.uppercase()} • ${lines.size} lines",
+                text = "${language.uppercase()} • $lineCount lines",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -472,34 +494,130 @@ private fun CodeViewerBody(
             }
         }
 
-        SelectionContainer(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(vScroll)
-                .then(if (wordWrap) Modifier else Modifier.horizontalScroll(hScroll))
-                .padding(14.dp)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                if (showLineNumbers) {
-                    val gutterText = remember(lines.size) {
-                        (1..lines.size).joinToString("\n")
+        if (processed.isLargeFile) {
+            val hScroll = rememberScrollState()
+            val minContentWidth = remember(processed.maxLineLength, wordWrap) {
+                if (wordWrap) 0.dp else (processed.maxLineLength * 8 + 96).dp
+            }
+            SelectionContainer(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (wordWrap) Modifier else Modifier.horizontalScroll(hScroll))
+                        .padding(14.dp)
+                ) {
+                    itemsIndexed(processed.lines) { idx, lineText ->
+                        Row(
+                            modifier = if (wordWrap) {
+                                Modifier.fillMaxWidth()
+                            } else {
+                                Modifier.widthIn(min = minContentWidth)
+                            }
+                        ) {
+                            if (showLineNumbers) {
+                                DisableSelection {
+                                    Text(
+                                        text = "${idx + 1}",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 13.sp,
+                                        lineHeight = 20.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        modifier = Modifier
+                                            .width(gutterMinWidth)
+                                            .padding(end = 12.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = lineText,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                                softWrap = wordWrap,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
-                    Text(
-                        text = gutterText,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.padding(end = 14.dp)
-                    )
                 }
-                Text(
-                    text = highlighted,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            }
+        } else {
+            val vScroll = rememberScrollState()
+            val hScroll = rememberScrollState()
+            var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+            val density = LocalDensity.current
+
+            SelectionContainer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(vScroll)
+                    .padding(14.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    if (showLineNumbers) {
+                        DisableSelection {
+                            val layout = textLayoutResult
+                            if (layout != null && wordWrap) {
+                                val totalHeightDp = with(density) { layout.size.height.toDp() }
+                                Box(
+                                    modifier = Modifier
+                                        .width(gutterMinWidth)
+                                        .height(totalHeightDp)
+                                        .padding(end = 12.dp)
+                                ) {
+                                    var lineNumber = 1
+                                    for (vLine in 0 until layout.lineCount) {
+                                        val isLogicalStart = vLine == 0 ||
+                                            runCatching {
+                                                val startOffset = layout.getLineStart(vLine)
+                                                startOffset > 0 && processed.highlighted.text.getOrNull(startOffset - 1) == '\n'
+                                            }.getOrDefault(true)
+                                        if (isLogicalStart) {
+                                            val topPx = layout.getLineTop(vLine).roundToInt()
+                                            Text(
+                                                text = "$lineNumber",
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 13.sp,
+                                                lineHeight = 20.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                modifier = Modifier.offset { IntOffset(0, topPx) }
+                                            )
+                                            lineNumber++
+                                        }
+                                    }
+                                }
+                            } else {
+                                val gutterText = remember(lineCount) {
+                                    (1..lineCount).joinToString("\n")
+                                }
+                                Text(
+                                    text = gutterText,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier
+                                        .width(gutterMinWidth)
+                                        .padding(end = 12.dp)
+                                )
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (wordWrap) Modifier else Modifier.horizontalScroll(hScroll))
+                    ) {
+                        Text(
+                            text = processed.highlighted,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            softWrap = wordWrap,
+                            onTextLayout = { textLayoutResult = it },
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
         }
     }
@@ -509,10 +627,20 @@ private fun CodeViewerBody(
 private fun ZoomableImageViewer(
     imageUrl: String,
     contentDescription: String,
-    imageLoader: ImageLoader
+    imageLoader: ImageLoader,
+    cacheKey: String
 ) {
+    val context = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+
+    val imageRequest = remember(context, imageUrl, cacheKey) {
+        ImageRequest.Builder(context)
+            .data(imageUrl)
+            .memoryCacheKey(cacheKey)
+            .diskCacheKey(cacheKey)
+            .build()
+    }
 
     Box(
         modifier = Modifier
@@ -528,7 +656,7 @@ private fun ZoomableImageViewer(
         contentAlignment = Alignment.Center
     ) {
         SubcomposeAsyncImage(
-            model = imageUrl,
+            model = imageRequest,
             imageLoader = imageLoader,
             contentDescription = contentDescription,
             contentScale = ContentScale.Fit,
@@ -553,44 +681,84 @@ private fun ZoomableImageViewer(
     }
 }
 
-@Composable
-private fun PdfDocumentViewer(pdfFile: File) {
-    var pageIndex by remember { mutableIntStateOf(0) }
-    var pageCount by remember { mutableIntStateOf(0) }
-    var renderedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+private class SafePdfController(private val pdfFile: File) {
+    private val mutex = Mutex()
+    private var pfd: ParcelFileDescriptor? = null
+    private var renderer: PdfRenderer? = null
+    private var closed = false
 
-    val rendererHolder = remember(pdfFile) {
-        runCatching {
-            val fd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
-            val renderer = PdfRenderer(fd)
-            pageCount = renderer.pageCount
-            fd to renderer
-        }.getOrNull()
+    suspend fun openAndGetPageCount(): Int = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (closed) return@withLock 0
+            if (renderer == null) {
+                runCatching {
+                    val fd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                    pfd = fd
+                    renderer = PdfRenderer(fd)
+                }
+            }
+            renderer?.pageCount ?: 0
+        }
     }
 
-    DisposableEffect(rendererHolder) {
-        onDispose {
+    suspend fun renderPage(pageIndex: Int): Bitmap? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val activeRenderer = renderer ?: return@withLock null
+            if (closed || activeRenderer.pageCount <= 0) return@withLock null
+            val safeIndex = pageIndex.coerceIn(0, activeRenderer.pageCount - 1)
             runCatching {
-                rendererHolder?.second?.close()
-                rendererHolder?.first?.close()
+                activeRenderer.openPage(safeIndex).use { page ->
+                    val width = (page.width * 2).coerceIn(600, 2200)
+                    val height = (page.height * 2).coerceIn(600, 3200)
+                    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bmp
+                }
+            }.getOrNull()
+        }
+    }
+
+    suspend fun close() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (closed) return@withLock
+            closed = true
+            runCatching { renderer?.close() }
+            runCatching { pfd?.close() }
+            renderer = null
+            pfd = null
+        }
+    }
+}
+
+@Composable
+private fun PdfDocumentViewer(pdfFile: File) {
+    var pageIndex by remember(pdfFile) { mutableIntStateOf(0) }
+    var pageCount by remember(pdfFile) { mutableIntStateOf(0) }
+    var renderedBitmap by remember(pdfFile) { mutableStateOf<Bitmap?>(null) }
+    var isFailed by remember(pdfFile) { mutableStateOf(false) }
+
+    val controller = remember(pdfFile) { SafePdfController(pdfFile) }
+
+    DisposableEffect(controller) {
+        onDispose {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                controller.close()
             }
         }
     }
 
-    DisposableEffect(rendererHolder, pageIndex) {
-        val renderer = rendererHolder?.second
-        if (renderer != null && renderer.pageCount > 0) {
-            val safeIndex = pageIndex.coerceIn(0, renderer.pageCount - 1)
-            val page = renderer.openPage(safeIndex)
-            val width = (page.width * 2).coerceIn(600, 2200)
-            val height = (page.height * 2).coerceIn(600, 3200)
-            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            bmp.eraseColor(android.graphics.Color.WHITE)
-            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            page.close()
+    LaunchedEffect(controller, pageIndex) {
+        val count = controller.openAndGetPageCount()
+        pageCount = count
+        if (count <= 0) {
+            isFailed = true
+            return@LaunchedEffect
+        }
+        val bmp = controller.renderPage(pageIndex)
+        if (bmp != null) {
             renderedBitmap = bmp
         }
-        onDispose { }
     }
 
     Column(
@@ -598,9 +766,13 @@ private fun PdfDocumentViewer(pdfFile: File) {
             .fillMaxSize()
             .widthIn(max = 840.dp)
     ) {
-        if (rendererHolder == null || pageCount == 0) {
+        if (isFailed) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Unable to render PDF document.")
+            }
+        } else if (pageCount == 0 && renderedBitmap == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
         } else {
             Surface(

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,13 +21,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -46,24 +50,29 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -72,14 +81,54 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.ServerProfile
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.ConnectUiState
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.keepVisibleAboveKeyboard(
+    listState: LazyListState,
+    extraBottomPadding: Dp = 56.dp
+): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var isFocused by remember { mutableStateOf(false) }
+    var fieldSize by remember { mutableStateOf(IntSize.Zero) }
+    val extraBottomPx = with(LocalDensity.current) { extraBottomPadding.toPx() }
+
+    LaunchedEffect(isFocused) {
+        if (isFocused) {
+            snapshotFlow { listState.layoutInfo.viewportSize.height }
+                .distinctUntilChanged()
+                .collect {
+                    val targetRect = if (fieldSize.width > 0 && fieldSize.height > 0) {
+                        Rect(
+                            left = 0f,
+                            top = 0f,
+                            right = fieldSize.width.toFloat(),
+                            bottom = fieldSize.height.toFloat() + extraBottomPx
+                        )
+                    } else {
+                        null
+                    }
+                    requester.bringIntoView(targetRect)
+                }
+        }
+    }
+
+    return this
+        .bringIntoViewRequester(requester)
+        .onSizeChanged { fieldSize = it }
+        .onFocusChanged { isFocused = it.isFocused }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -105,12 +154,14 @@ fun ConnectScreen(
         )
     }
     var showPassword by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
 
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp),
@@ -168,6 +219,7 @@ fun ConnectScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .keepVisibleAboveKeyboard(listState)
                                 .testTag("endpoint_url_input")
                         )
 
@@ -194,8 +246,13 @@ fun ConnectScreen(
                             label = { Text("Nickname (optional)") },
                             placeholder = { Text("Home NAS, Dev Box, etc.") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                imeAction = if (showAdvancedAuth) ImeAction.Next else ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { onConnectClick() }),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .keepVisibleAboveKeyboard(listState)
                                 .testTag("endpoint_label_input")
                         )
 
@@ -238,8 +295,10 @@ fun ConnectScreen(
                                     onValueChange = onUsernameChange,
                                     label = { Text("Username (--auth)") },
                                     singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .keepVisibleAboveKeyboard(listState, extraBottomPadding = 72.dp)
                                         .testTag("auth_username_input")
                                 )
 
@@ -249,6 +308,11 @@ fun ConnectScreen(
                                     label = { Text("Password") },
                                     singleLine = true,
                                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { onConnectClick() }),
                                     trailingIcon = {
                                         IconButton(onClick = { showPassword = !showPassword }) {
                                             Icon(
@@ -259,6 +323,7 @@ fun ConnectScreen(
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .keepVisibleAboveKeyboard(listState, extraBottomPadding = 112.dp)
                                         .testTag("auth_password_input")
                                 )
 
@@ -298,29 +363,6 @@ fun ConnectScreen(
                                         modifier = Modifier.testTag("allow_insecure_tls_switch")
                                     )
                                 }
-                            }
-                        }
-
-                        if (state.healthCheckPassed != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = if (state.healthCheckPassed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (state.healthCheckPassed) {
-                                        "miniserve healthcheck verified"
-                                    } else {
-                                        "Healthcheck skipped; probing listing directly"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
 
