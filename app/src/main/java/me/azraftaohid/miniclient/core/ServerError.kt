@@ -1,5 +1,6 @@
 package me.azraftaohid.miniclient.core
 
+import java.io.IOException
 import java.time.Instant
 
 /**
@@ -112,6 +113,9 @@ sealed interface ServerError {
         override val message get() = "The server did not confirm the change."
     }
 }
+
+/** Carries a [ServerError] to the code that shows it. It is an [IOException], so that OkHttp passes it on. */
+class ServerException(val error: ServerError, cause: Throwable? = null) : IOException(error.message, cause)
 
 /**
  * What the user compares before approving a certificate.

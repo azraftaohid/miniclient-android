@@ -51,21 +51,21 @@ class MiniserveProcess private constructor(
         log.delete()
     }
 
-    private fun awaitHealthy() {
+    private fun awaitHealthy(healthcheckUrl: String) {
         val deadline = System.nanoTime() + STARTUP_TIMEOUT_NANOS
         while (System.nanoTime() < deadline) {
             if (!process.isAlive) {
                 throw AssertionError("miniserve exited with ${process.exitValue()} while starting:\n${output()}")
             }
             // Checked again after the answer, in case another process answered on this port.
-            if (answersHealthcheck() && process.isAlive) return
+            if (answersHealthcheck(healthcheckUrl) && process.isAlive) return
             Thread.sleep(50)
         }
         throw AssertionError("miniserve was not ready within 30 seconds:\n${output()}")
     }
 
-    private fun answersHealthcheck(): Boolean {
-        val connection = URL(baseUrl + HEALTHCHECK_PATH).openConnection() as HttpURLConnection
+    private fun answersHealthcheck(url: String): Boolean {
+        val connection = URL(url).openConnection() as HttpURLConnection
         return try {
             connection.connectTimeout = 1_000
             connection.readTimeout = 1_000
@@ -109,7 +109,9 @@ class MiniserveProcess private constructor(
                 .start()
             val server = MiniserveProcess(process, port, log)
             try {
-                server.awaitHealthy()
+                // A route prefix, unlike a random route, also applies to the healthcheck.
+                val prefix = options.indexOf("--route-prefix").let { if (it < 0) "" else "/" + options[it + 1] }
+                server.awaitHealthy(server.baseUrl + prefix + HEALTHCHECK_PATH)
             } catch (e: Throwable) {
                 server.close()
                 throw e
