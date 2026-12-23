@@ -84,7 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.example.R
+import me.azraftaohid.miniclient.R
 import com.example.data.local.ServerProfile
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.ConnectUiState
