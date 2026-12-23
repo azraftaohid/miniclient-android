@@ -108,6 +108,22 @@ sealed interface ServerError {
         override val message get() = "This is larger than the limit of ${FileTypes.formatBytes(limitBytes)}."
     }
 
+    // Changes
+
+    /** An item with this name exists, and the server or the app refuses to replace it. */
+    data class NameTaken(val name: String) : ServerError {
+        override val message get() = "\"$name\" already exists in this folder."
+    }
+
+    /** miniserve would refuse the name, or store it as a different one. */
+    data class InvalidName(val name: String) : ServerError {
+        override val message get() = "The name \"$name\" cannot be used on this server."
+    }
+
+    data object UnreadableUpload : ServerError {
+        override val message get() = "The file on this phone cannot be read. It may have been changed or deleted."
+    }
+
     /** A change got no receipt, and may or may not have happened (`B-2`, `INV-14`). */
     data object NotConfirmed : ServerError {
         override val message get() = "The server did not confirm the change."

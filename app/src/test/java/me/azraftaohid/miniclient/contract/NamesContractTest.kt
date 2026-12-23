@@ -2,6 +2,8 @@ package me.azraftaohid.miniclient.contract
 
 import kotlinx.coroutines.runBlocking
 import me.azraftaohid.miniclient.core.RemotePath
+import me.azraftaohid.miniclient.protocol.ChangeResult
+import me.azraftaohid.miniclient.protocol.UploadFile
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -60,6 +62,53 @@ class NamesContractTest(private val version: MiniserveVersion) {
             }
         }
     }
+
+    @Test
+    fun `files and folders with any name are uploaded, created and deleted`() {
+        folder.root.write("files/keep")
+        folder.root.write("folders/keep")
+        // A header cannot hold a line break or tab. In a new folder's name, miniserve reads a backslash as a slash.
+        val fileNames = names.filterNot { '\n' in it }
+        val folderNames = names.filterNot { '\\' in it }
+
+        MiniserveProcess.start(version, folder.root, "-u", "-U", "-R").use { server ->
+            runBlocking {
+                val api = server.connect().api
+                for (name in fileNames) {
+                    val file = UploadFile.of(name, "content of $name".toByteArray())
+                    assertEquals(name, ChangeResult.CONFIRMED, api.upload(pathOf("files"), file))
+                }
+                for (name in folderNames) api.createFolder(pathOf("folders"), name)
+
+                assertEquals((fileNames + "keep").sorted(), namesOnDisk("files"))
+                assertEquals((folderNames + "keep").sorted(), namesOnDisk("folders"))
+                for (name in fileNames) {
+                    assertEquals("content of $name", folder.root.resolve("files/$name").readText())
+                    api.delete(pathOf("files", name))
+                }
+                for (name in folderNames) api.delete(pathOf("folders", name))
+                assertEquals(listOf("keep"), namesOnDisk("files"))
+                assertEquals(listOf("keep"), namesOnDisk("folders"))
+            }
+        }
+    }
+
+    @Test
+    fun `a folder can be the target whatever its name is`() {
+        for (name in names) folder.root.write("$name/keep")
+
+        MiniserveProcess.start(version, folder.root, "-u").use { server ->
+            runBlocking {
+                val api = server.connect().api
+                for (name in names) {
+                    assertEquals(name, ChangeResult.CONFIRMED, api.upload(pathOf(name), UploadFile.of("a", ByteArray(1))))
+                    assertEquals(listOf("a", "keep"), namesOnDisk(name))
+                }
+            }
+        }
+    }
+
+    private fun namesOnDisk(path: String): List<String> = folder.root.resolve(path).list().orEmpty().sorted()
 
     companion object {
         @JvmStatic

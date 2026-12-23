@@ -1,6 +1,8 @@
 package me.azraftaohid.miniclient.protocol
 
+import java.net.InetAddress
 import java.net.ServerSocket
+import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.Scheme
@@ -93,8 +95,19 @@ class MiniserveApiTest {
             ServerError.UnknownHost("no-such-host.invalid"),
             errorAt(ServerAddress(Scheme.HTTP, "no-such-host.invalid", 80)),
         )
-        // This server does not speak HTTPS.
-        assertEquals(ServerError.SecureConnectionFailed, errorAt(server.address().copy(scheme = Scheme.HTTPS)))
+        // Answers HTTPS with plain HTTP. MockWebServer would sometimes not answer at all.
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { plain ->
+            thread {
+                plain.accept().use { socket ->
+                    socket.getInputStream().read()
+                    socket.getOutputStream().write("HTTP/1.1 400 Bad Request\r\n\r\n".toByteArray())
+                    socket.shutdownOutput()
+                    socket.getInputStream().readBytes()
+                }
+            }
+            val address = ServerAddress(Scheme.HTTPS, "127.0.0.1", plain.localPort)
+            assertEquals(ServerError.SecureConnectionFailed, errorAt(address))
+        }
     }
 
     @Test

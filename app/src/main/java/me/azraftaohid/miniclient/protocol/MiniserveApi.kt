@@ -5,7 +5,10 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import me.azraftaohid.miniclient.core.RemotePath
@@ -16,6 +19,8 @@ import me.azraftaohid.miniclient.core.percentDecodeOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -55,6 +60,11 @@ class MiniserveApi(
 ) {
     private val client = clients.clientFor(access)
     private val serverUrl = access.address.url.toHttpUrl()
+
+    // After an upload, the server may still have to copy the file to another disk.
+    private val uploadClient by lazy {
+        client.newBuilder().readTimeout(5, TimeUnit.MINUTES).writeTimeout(5, TimeUnit.MINUTES).build()
+    }
 
     /** Finds out what the server's address leads to, without downloading a shared file. */
     suspend fun openAddress(): ServerPage = open(urlOf(access.address.path.segments))
@@ -131,6 +141,90 @@ class MiniserveApi(
         }
     }
 
+    /**
+     * Uploads [file] into [folder] under its own name. A server that renames duplicates confirms the
+     * upload too, so [ChangeResult.CONFIRMED] does not say which name the file has now (`B-6`).
+     *
+     * A [ServerError.NameTaken] means that the server refuses to overwrite. After a connection error,
+     * the file may or may not have been stored.
+     *
+     * @param onProgress receives the number of bytes sent so far, on a background thread
+     */
+    suspend fun upload(folder: RemotePath, file: UploadFile, onProgress: (Long) -> Unit = {}): ChangeResult {
+        val job = currentCoroutineContext().job
+        val request = changeRequest("upload", folder)
+            .header("X-File-Hash", file.sha256)
+            .header("X-File-Hash-Function", "SHA256")
+            .post(UploadBody(file, job::isActive, onProgress))
+        return change(uploadClient, request) { response ->
+            if (response.code == 409) throw ServerException(ServerError.NameTaken(file.name))
+        }
+    }
+
+    /**
+     * Creates the folder [name] in [parent]. miniserve reports success for a folder that already exists,
+     * so this looks first and fails with [ServerError.NameTaken] (`B-18`).
+     */
+    suspend fun createFolder(parent: RemotePath, name: String) {
+        // miniserve would read a backslash as a slash, and create two folders.
+        if (!RemotePath.isValidName(name) || '\\' in name) throw ServerException(ServerError.InvalidName(name))
+        if (contains(parent, name)) throw ServerException(ServerError.NameTaken(name))
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("mkdir", name).build()
+        val result = change(client, changeRequest("upload", parent).post(form))
+        if (result == ChangeResult.UNCONFIRMED && !contains(parent, name)) {
+            throw ServerException(ServerError.NotConfirmed)
+        }
+    }
+
+    /**
+     * Deletes a file, or a folder with everything in it. An item that is already gone counts as deleted,
+     * although miniserve answers with an error (`B-19`).
+     *
+     * If the item is a symlink, miniserve deletes what it points to (`B-16`).
+     */
+    suspend fun delete(item: RemotePath) {
+        val parent = requireNotNull(item.parent) { "The server's root cannot be deleted" }
+        val failure = try {
+            if (change(client, changeRequest("rm", item).post(ByteArray(0).toRequestBody())) == ChangeResult.CONFIRMED) {
+                return
+            }
+            ServerException(ServerError.NotConfirmed)
+        } catch (e: ServerException) {
+            e
+        }
+        val isStillThere = try {
+            contains(parent, item.segments.last())
+        } catch (e: ServerException) {
+            // The refusal says more than the failed check, but "not confirmed" says less.
+            throw if (failure.error == ServerError.NotConfirmed) e else failure
+        }
+        if (isStillThere) throw failure
+    }
+
+    private suspend fun contains(folder: RemotePath, name: String): Boolean =
+        when (val page = openFolder(folder, Sorting())) {
+            is ServerPage.Folder -> page.listing.entries.any { it.name == name }
+            // Without a listing, nobody can tell.
+            is ServerPage.File, is ServerPage.Website -> throw ServerException(ServerError.NotMiniserve)
+        }
+
+    /** The app builds these addresses itself, because those in the page can be wrong (`B-3`, `B-24`). */
+    private fun changeRequest(action: String, path: RemotePath): Request.Builder = Request.Builder()
+        .url(urlOf(root.segments + action).newBuilder().encodedQuery("path=/" + path.encode()).build())
+
+    private suspend fun change(
+        client: OkHttpClient,
+        request: Request.Builder,
+        checkStatus: (Response) -> Unit = {},
+    ): ChangeResult {
+        val receipt = MutationReceipt(serverUrl)
+        return send(request.header("Referer", receipt.referer).build(), client) { response ->
+            checkStatus(response)
+            if (response.code >= 400) response.throwIfFailed()
+            receipt.check(response)
+        }
+    }
+
     private fun urlOf(segments: List<String>, isFolder: Boolean = false): HttpUrl {
         val path = RemotePath(segments).encode()
         return serverUrl.newBuilder()
@@ -143,7 +237,11 @@ class MiniserveApi(
         .url(url.newBuilder().addQueryParameter("raw", "true").build())
         .header("Accept-Encoding", "identity")
 
-    private suspend fun <T> send(request: Request, read: (Response) -> T): T = try {
+    private suspend fun <T> send(
+        request: Request,
+        client: OkHttpClient = this.client,
+        read: (Response) -> T,
+    ): T = try {
         client.newCall(request).await(read)
     } catch (e: ServerException) {
         throw e
