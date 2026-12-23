@@ -1,0 +1,126 @@
+package me.azraftaohid.miniclient.core
+
+import java.time.Instant
+
+/**
+ * Every failure of a server or connection that a screen can show.
+ *
+ * Screens show [message], and use the type to offer a matching action, such as "Update" or "Open in browser".
+ */
+sealed interface ServerError {
+    val message: String
+
+    // Reaching the server
+
+    data class UnknownHost(val host: String) : ServerError {
+        override val message get() = "Cannot find the server \"$host\". Check the address and your connection."
+    }
+
+    /** Refused, no route, or no answer in time. */
+    data class Unreachable(val host: String) : ServerError {
+        override val message get() = "Cannot reach the server \"$host\". Check that it is running and that you are on the right network."
+    }
+
+    data object ConnectionLost : ServerError {
+        override val message get() = "The connection to the server was lost."
+    }
+
+    // HTTPS
+
+    /** Android does not trust the certificate, and the user has not approved it. */
+    data class UntrustedCertificate(val certificate: CertificateDetails) : ServerError {
+        override val message get() = "The server's certificate is not trusted by this phone."
+    }
+
+    /** The certificate is not the one the user approved for this server. */
+    data class ChangedCertificate(val certificate: CertificateDetails) : ServerError {
+        override val message get() = "The server's certificate has changed since you approved it."
+    }
+
+    data class WrongHostCertificate(val host: String, val certificate: CertificateDetails) : ServerError {
+        override val message get() = "The server's certificate is not valid for \"$host\"."
+    }
+
+    /** HTTPS failed for a reason other than the certificate. */
+    data object SecureConnectionFailed : ServerError {
+        override val message get() = "Cannot make a secure connection. The server may not support HTTPS."
+    }
+
+    // Redirects
+
+    /** A saved `http://` server redirects to HTTPS on the same host. The password was not sent there. */
+    data class NowUsesHttps(val newAddress: ServerAddress) : ServerError {
+        override val message get() = "This server now uses HTTPS."
+    }
+
+    data class RedirectsElsewhere(val location: String) : ServerError {
+        override val message get() = "This address redirects to $location."
+    }
+
+    /** Never followed (`INV-3`). */
+    data object RedirectsToHttp : ServerError {
+        override val message get() = "The server redirects from HTTPS to HTTP, which is not secure. The app did not follow it."
+    }
+
+    data object TooManyRedirects : ServerError {
+        override val message get() = "The server redirects too many times."
+    }
+
+    // Answers
+
+    data object PasswordRequired : ServerError {
+        override val message get() = "This server needs a user name and password."
+    }
+
+    data object WrongPassword : ServerError {
+        override val message get() = "The user name or password is wrong."
+    }
+
+    /** `404`, which miniserve also answers for every folder when listing is off. */
+    data object NotFound : ServerError {
+        override val message
+            get() = "Not found on the server. It may have been moved or deleted, or folder listing may be turned off. " +
+                "If the server uses a random route, its address changes each time it starts."
+    }
+
+    /**
+     * Any other error status.
+     *
+     * @property detail the server's own explanation as plain text, or null if it gave none
+     */
+    data class Http(val status: Int, val detail: String?) : ServerError {
+        override val message
+            get() = if (detail.isNullOrBlank()) "The server answered with error $status." else "$detail (error $status)"
+    }
+
+    /** The address answers, but not with a miniserve page. */
+    data object NotMiniserve : ServerError {
+        override val message get() = "This is not a miniserve page."
+    }
+
+    /** The answer has no `Content-Disposition` header, so it is a web page and not the file (`INV-19`). */
+    data object NotAFile : ServerError {
+        override val message get() = "The server sent a web page instead of the file."
+    }
+
+    data class TooLarge(val limitBytes: Long) : ServerError {
+        override val message get() = "This is larger than the limit of ${FileTypes.formatBytes(limitBytes)}."
+    }
+
+    /** A change got no receipt, and may or may not have happened (`B-2`, `INV-14`). */
+    data object NotConfirmed : ServerError {
+        override val message get() = "The server did not confirm the change."
+    }
+}
+
+/**
+ * What the user compares before approving a certificate.
+ *
+ * @property sha256 the fingerprint, as pairs of hex digits
+ */
+data class CertificateDetails(
+    val name: String,
+    val sha256: String,
+    val validFrom: Instant,
+    val validUntil: Instant,
+)

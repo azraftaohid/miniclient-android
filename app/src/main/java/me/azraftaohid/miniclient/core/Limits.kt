@@ -1,0 +1,14 @@
+package me.azraftaohid.miniclient.core
+
+/** The largest files the app opens, in bytes (`A-5`). A file of exactly this size is still accepted. */
+object Limits {
+    private const val MIB = 1024L * 1024L
+
+    const val VIEW_TEXT = 4 * MIB
+    const val EDIT_TEXT = 1 * MIB
+    const val RENDER_MARKDOWN = 1 * MIB
+    const val LOAD_IMAGE = 50 * MIB
+
+    /** Larger PDFs are previewed only after asking. */
+    const val PDF_WITHOUT_ASKING = 100 * MIB
+}
