@@ -58,6 +58,19 @@ android {
   }
 }
 
+// Gradle does not see these inputs by itself, and would reuse old test results after they change.
+tasks.withType<Test>().configureEach {
+  val miniserveBins = providers.environmentVariable("MINISERVE_BINS").orElse("")
+  inputs.property("miniserveBins", miniserveBins)
+  inputs.files(miniserveBins.map { bins -> bins.split(File.pathSeparator).filter { it.isNotBlank() } })
+    .withPropertyName("miniserveBinaries")
+    .withPathSensitivity(PathSensitivity.NONE)
+  // ArchitectureTest reads the source files.
+  inputs.dir(layout.projectDirectory.dir("src/main/java"))
+    .withPropertyName("mainSources")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)
