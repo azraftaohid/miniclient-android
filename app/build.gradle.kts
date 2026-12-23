@@ -39,6 +39,7 @@ android {
   buildTypes {
     release {
       isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.findByName("release")
     }
@@ -50,6 +51,18 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+  }
+  lint {
+    // The first three depend on the date, so the same commit could pass one day and fail the next.
+    // targetSdk stays at 36 on purpose (Blueprint A-7).
+    disable += setOf(
+      "GradleDependency",
+      "NewerVersionAvailable",
+      "AndroidGradlePluginVersion",
+      "OldTargetApi",
+    )
+    // Only for the old com.example app. Removed with it in S-8.
+    baseline = file("lint-baseline.xml")
   }
   testOptions { unitTests { isReturnDefaultValues = true } }
   dependenciesInfo {

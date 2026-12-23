@@ -1,0 +1,40 @@
+name: Check
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FORK_IMAGE: ghcr.io/azraftaohid/miniserve:v0.35.0-azraftaohid.5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Get both miniserve versions
+        run: |
+          scripts/fetch-upstream-miniserve.sh
+          fork="$HOME/.cache/miniclient/miniserve-fork"
+          container=$(docker create "$FORK_IMAGE")
+          docker cp "$container:/app/miniserve" "$fork"
+          docker rm "$container"
+          echo "MINISERVE_BINS=$fork:$HOME/.cache/miniclient/miniserve-0.35.0" >> "$GITHUB_ENV"
+
+      - name: Standard check
+        run: ./scripts/check.sh
+
+      - name: Minified release build
+        run: ./gradlew :app:assembleRelease
