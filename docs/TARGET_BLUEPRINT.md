@@ -439,14 +439,14 @@ Each package may use only the packages and libraries listed. Every package excep
 | `editing` | `core`, `servers`, `files`, `storage` | Android, `transfers`, `ui` |
 | `transfers` | `core`, `protocol`, `servers`, `files`, `storage`, Android | `editing`, `ui` |
 | `ui` | `core`, `servers`, `files`, `editing`, `transfers`, `storage.SettingsStore`, Android, Compose, Media3 | `protocol`, OkHttp, jsoup |
-| Root package | Everything | Only three places may import it: `ui/AppNavigation.kt`, `TransferService` and `TransferRecoveryJob`. The first builds the ViewModels from `AppGraph`. Android creates the other two itself, so they must fetch the engine from the application object. Screens receive root-level actions, such as removing a server with `ServerRemover`, as function parameters from `AppNavigation`. |
+| Root package | Everything | Only three places may import it: `ui/AppNavigation.kt`, `TransferService` and `TransferRecoveryJob`. The first builds the ViewModels from `AppGraph`. Android creates the other two itself, so they must fetch the engine from the application object. Screens receive root-level actions, such as removing a server with `ServerRemover`, as function parameters from `AppNavigation`. Imports of the generated `R` and `BuildConfig` classes do not count. |
 
 Four further rules:
 
 1. **Navigation carries only IDs and paths:** a server ID, a `RemotePath` or a draft ID. Never a password, action URL or file content. The editor's route always holds a draft ID.
 2. **ViewModels take plain constructor arguments**, not `SavedStateHandle`, so they can be tested on the JVM.
 3. **`protocol` does not know saved servers.** `HttpClients` takes a `ServerAccess`: address, user name, password and approved certificate. `servers` builds it from its stores.
-4. **`transfers` may use `protocol` directly** because it streams bytes. Every other package goes through `files`.
+4. **`transfers` may use `protocol` directly** because it streams bytes. So may `ServerConnector`, which checks an address before it is saved, and the media data source that `AppGraph` builds (S-26). Everything else goes through `files`.
 
 ---
 
@@ -612,8 +612,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${MINISERVE_BINS:?Set MINISERVE_BINS=<fork binary>:<upstream binary>. See docs/TARGET_BLUEPRINT.md, section 7.1}"
 if [ -x tools/markdown/build.sh ]; then tools/markdown/build.sh --check; fi
-./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+./gradlew --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug "$@"
 ```
+
+Extra arguments are passed on to Gradle. `AGENTS.md` Section 2 says when to run which gate.
 
 **`scripts/check-device.sh`** runs all device tests, or one class if a second argument is given:
 
@@ -706,11 +708,7 @@ export ANDROID_SERIAL="${1:?Usage: check-device.sh <serial> [fully.qualified.Tes
   - Remove the files, plugins and dependencies listed in Sections 2.2, 3.3 and 8. Add `*.jks` and `*.keystore` to `.gitignore`.
 - **Needs:** nothing.
 - **Done when:** a fresh clone builds, tests and lints with only a JDK and the Android SDK installed. The versions, IDs and wrapper command were **[tested]** in a scratch copy.
-- **Verify:** after committing,
-  ```bash
-  rm -rf /tmp/mc-clean && git clone . /tmp/mc-clean && cd /tmp/mc-clean
-  ./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
-  ```
+- **Verify:** after committing, run the Clean check in `AGENTS.md` Section 2, with the Gradle command it gives for steps before S-2.
 - **Covers:** `R-24` (part), `BUILD-01`, `BUILD-04`, `XFER-01`
 
 #### S-2: Quality gates
