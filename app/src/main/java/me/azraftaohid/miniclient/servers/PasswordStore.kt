@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import me.azraftaohid.miniclient.protocol.ServerAccess
 import me.azraftaohid.miniclient.storage.JsonStore
 import me.azraftaohid.miniclient.storage.SecretBox
 
@@ -53,3 +54,11 @@ class PasswordStore(
         const val KEY_ALIAS = "passwords"
     }
 }
+
+/** Everything needed to talk to [server], with its password. */
+suspend fun PasswordStore.accessTo(server: ServerProfile): ServerAccess = ServerAccess(
+    address = server.address,
+    user = server.user,
+    password = find(server.id).orEmpty(),
+    approvedCertificate = server.approvedCertificate,
+)

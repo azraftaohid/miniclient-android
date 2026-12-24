@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The outline of ic_miniserve_fg.jpg in one color, for themed icons. The group gives it the same size and
+     place as in ic_launcher_foreground.xml: 1024 pixels become 66dp in the middle of 108dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.064453125"
+        android:scaleY="0.064453125"
+        android:translateX="21"
+        android:translateY="21">
+        <!-- Arrows up and down -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M261,286L355,412H293V645L231,742V412H181Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M793,273V598H843L765,725L669,598H731V352Z" />
+        <!-- The letter M -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M270,257H390L512,385L634,257H774L623,443H519L493,412H387Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M316,436H366V768H242L316,652Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M708,382V575H658V443Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M658,638L767,768H658Z" />
+        <!-- Folder -->
+        <path
+            android:pathData="M412,446H479L505,477H613Q624,477 624,488V610Q624,621 613,621H412Q400,621 400,610V458Q400,446 412,446Z"
+            android:strokeWidth="20"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

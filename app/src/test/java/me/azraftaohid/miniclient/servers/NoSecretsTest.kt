@@ -15,6 +15,10 @@ import me.azraftaohid.miniclient.storage.StartupBehavior
 import me.azraftaohid.miniclient.storage.allFiles
 import me.azraftaohid.miniclient.storage.newKey
 import me.azraftaohid.miniclient.storage.withStores
+import me.azraftaohid.miniclient.ui.BrowseRoute
+import me.azraftaohid.miniclient.ui.ServersRoute
+import me.azraftaohid.miniclient.ui.SettingsRoute
+import me.azraftaohid.miniclient.ui.TransfersRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,6 +39,10 @@ class NoSecretsTest {
         Settings.serializer(),
         RemoteRef.serializer(),
         TextDocument.serializer(),
+        ServersRoute.serializer(),
+        BrowseRoute.serializer(),
+        TransfersRoute.serializer(),
+        SettingsRoute.serializer(),
     ).map { it.descriptor }
 
     private fun reachable(from: List<SerialDescriptor>): Map<String, SerialDescriptor> {

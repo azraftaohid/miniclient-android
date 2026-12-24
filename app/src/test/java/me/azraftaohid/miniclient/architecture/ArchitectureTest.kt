@@ -13,11 +13,10 @@ class ArchitectureTest {
         val sourceRoot = File("src/main/java")
         assertTrue("No source folder at ${sourceRoot.absolutePath}", sourceRoot.isDirectory)
 
-        // The old app in com.example is not checked. It is deleted in S-8.
         val root = sourceRoot.resolve("me/azraftaohid/miniclient")
-        val sources = root.walkTopDown()
-            .filter { it.extension == "kt" }
-            .associate { it.relativeTo(root).invariantSeparatorsPath to it.readText() }
+        val files = sourceRoot.walkTopDown().filter { it.extension == "kt" }.toList()
+        assertEquals("Files outside the root package", emptyList<File>(), files.filterNot { it.startsWith(root) })
+        val sources = files.associate { it.relativeTo(root).invariantSeparatorsPath to it.readText() }
 
         val violations = ArchitectureRules.violations(sources)
         assertTrue(violations.joinToString("\n", "Architecture violations:\n"), violations.isEmpty())

@@ -93,6 +93,96 @@ class ListingParserTest {
     }
 
     @Test
+    fun `a whole page with every option is read`() {
+        val html = """
+            <!DOCTYPE html>
+            <html>
+            <head><title>127.0.0.1:8080/docs</title></head>
+            <body>
+              <h1 class="title">
+                <a href="/">Root</a>
+                <span>docs</span>
+              </h1>
+              <div class="toolbar">
+                <div class="tool" data-tool="download">
+                  <a href="?download=tar_gz">tar.gz</a>
+                  <a href="?download=zip">zip</a>
+                </div>
+                <form id="file_submit" action="/upload?path=%2Fdocs" method="post" enctype="multipart/form-data">
+                  <input id="file-input" type="file" name="file_to_upload" accept="text/*,.md" />
+                </form>
+                <form id="mkdir" action="/upload?path=%2Fdocs" method="post">
+                  <input type="text" name="mkdir" />
+                </form>
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th class="name">Name</th>
+                    <th class="size">Size</th>
+                    <th class="date">Date</th>
+                    <th class="actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td colspan="4"><a class="root" href="../">..</a></td></tr>
+                  <tr class="entry-type-directory">
+                    <td><a class="directory" href="/docs/notes/">notes/</a></td>
+                    <td class="size-cell"></td>
+                    <td class="date-cell"><span>2026-01-10 12:00</span><span class="history">2 days ago</span></td>
+                    <td class="actions-cell"><form class="rm_form" action="/rm?path=%2Fdocs%2Fnotes" method="post"></form></td>
+                  </tr>
+                  <tr class="entry-type-file">
+                    <td>
+                      <a class="symlink" href="/docs/latest.md">latest.md<span class="symlink-symbol"></span></a>
+                      <a class="file" href="/docs/v2.md">v2.md</a>
+                    </td>
+                    <td class="size-cell" data-size="4.2 KiB">4.2 KiB</td>
+                    <td class="date-cell"><span>2026-01-11 09:30</span><span class="history">1 day ago</span></td>
+                    <td class="actions-cell"><form class="rm_form" action="/rm?path=%2Fdocs%2Flatest.md" method="post"></form></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div id="readme">
+                <div id="readme-filename">README.md</div>
+                <div id="readme-contents"><h2>Docs Folder</h2><p>Hello world</p></div>
+              </div>
+              <script>
+                const API_ROUTE = '/__miniserve_internal/api';
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            Listing(
+                root = RemotePath.ROOT,
+                path = RemotePath(listOf("docs")),
+                title = "",
+                entries = listOf(
+                    ListingEntry(
+                        name = "notes", isFolder = true, link = "http://127.0.0.1:8080/docs/notes/", size = null,
+                        modified = "2026-01-10 12:00", modifiedAgo = "2 days ago",
+                        isSymlink = false, symlinkTarget = null, canDelete = true,
+                    ),
+                    ListingEntry(
+                        name = "latest.md", isFolder = false, link = "http://127.0.0.1:8080/docs/latest.md",
+                        size = "4.2 KiB", modified = "2026-01-11 09:30", modifiedAgo = "1 day ago",
+                        isSymlink = true, symlinkTarget = "v2.md", canDelete = true,
+                    ),
+                ),
+                canUpload = true,
+                canCreateFolder = true,
+                canDelete = true,
+                acceptedUploads = listOf("text/*", ".md"),
+                archiveFormats = setOf(ArchiveFormat.TAR_GZ, ArchiveFormat.ZIP),
+                readmeName = "README.md",
+                sizeApiPath = "/__miniserve_internal/api",
+            ),
+            parse(html, "http://127.0.0.1:8080/docs"),
+        )
+    }
+
+    @Test
     fun `missing dates and sizes are null`() {
         val row = """<tr class="entry-type-file"><td><p><a class="file" href="/a">a</a></p></td>""" +
             """<td class="size-cell"></td><td class="date-cell"></td></tr>"""

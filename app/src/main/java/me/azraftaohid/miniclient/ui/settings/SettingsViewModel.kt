@@ -1,0 +1,50 @@
+package me.azraftaohid.miniclient.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import me.azraftaohid.miniclient.core.Sorting
+import me.azraftaohid.miniclient.servers.ServerProfile
+import me.azraftaohid.miniclient.servers.ServerStore
+import me.azraftaohid.miniclient.storage.Settings
+import me.azraftaohid.miniclient.storage.SettingsStore
+import me.azraftaohid.miniclient.storage.StartupBehavior
+import me.azraftaohid.miniclient.storage.ThemeMode
+
+data class SettingsState(val settings: Settings, val servers: List<ServerProfile>)
+
+class SettingsViewModel(private val store: SettingsStore, private val servers: ServerStore) : ViewModel() {
+    /** Null until both files have been read. */
+    val state: StateFlow<SettingsState?> = combine(store.settings, servers.servers, ::SettingsState)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setTheme(theme: ThemeMode) = update { it.copy(theme = theme) }
+
+    /** Opening a specific server starts with the first one, so that the choice has an effect right away. */
+    fun setStartup(startup: StartupBehavior) {
+        viewModelScope.launch {
+            val saved = servers.servers.first()
+            store.update { old ->
+                val needsServer = startup == StartupBehavior.SPECIFIC_SERVER && saved.none { it.id == old.startupServerId }
+                old.copy(startup = startup, startupServerId = if (needsServer) saved.firstOrNull()?.id else old.startupServerId)
+            }
+        }
+    }
+
+    fun setStartupServer(id: String) = update { it.copy(startupServerId = id) }
+
+    fun setSorting(change: (Sorting) -> Sorting) = update { it.copy(sorting = change(it.sorting)) }
+
+    fun setWordWrap(isOn: Boolean) = update { it.copy(wordWrap = isOn) }
+
+    fun setLineNumbers(isOn: Boolean) = update { it.copy(lineNumbers = isOn) }
+
+    private fun update(change: (Settings) -> Settings) {
+        viewModelScope.launch { store.update(change) }
+    }
+}

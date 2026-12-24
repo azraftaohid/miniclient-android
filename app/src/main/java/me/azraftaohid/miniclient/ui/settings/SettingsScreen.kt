@@ -1,0 +1,254 @@
+package me.azraftaohid.miniclient.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import me.azraftaohid.miniclient.core.SortDirection
+import me.azraftaohid.miniclient.core.SortField
+import me.azraftaohid.miniclient.core.Sorting
+import me.azraftaohid.miniclient.servers.ServerProfile
+import me.azraftaohid.miniclient.storage.StartupBehavior
+import me.azraftaohid.miniclient.storage.ThemeMode
+import me.azraftaohid.miniclient.ui.common.TabScreen
+import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
+
+@Composable
+fun SettingsScreen(viewModel: SettingsViewModel, modifier: Modifier = Modifier) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    TabScreen("Settings", modifier) { padding ->
+        state?.let { SettingsList(it, viewModel, Modifier.padding(padding)) }
+    }
+}
+
+@Composable
+private fun SettingsList(state: SettingsState, viewModel: SettingsViewModel, modifier: Modifier = Modifier) {
+    val settings = state.settings
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("settings_list"),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item {
+                Section("Startup", "What opens when you start MiniClient.") {
+                    Choices(
+                        StartupBehavior.entries, settings.startup, { it.label }, "startup", viewModel::setStartup,
+                    )
+                    if (settings.startup == StartupBehavior.SPECIFIC_SERVER) {
+                        HorizontalDivider()
+                        StartupServers(state.servers, settings.startupServerId, viewModel::setStartupServer)
+                    }
+                }
+            }
+            item {
+                Section("Appearance") {
+                    Choices(ThemeMode.entries, settings.theme, { it.label }, "theme", viewModel::setTheme)
+                }
+            }
+            item {
+                Section("Folders") {
+                    Text(
+                        "Sort by",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SortChoices(settings.sorting, viewModel::setSorting)
+                    HorizontalDivider()
+                    SwitchRow(
+                        title = "Folders first",
+                        text = "Show folders above files",
+                        isOn = settings.sorting.foldersFirst,
+                        onChange = { isOn -> viewModel.setSorting { it.copy(foldersFirst = isOn) } },
+                        tag = "folders_first",
+                    )
+                }
+            }
+            item {
+                Section("Viewer and editor") {
+                    SwitchRow(
+                        title = "Word wrap",
+                        text = "Wrap long lines instead of scrolling sideways",
+                        isOn = settings.wordWrap,
+                        onChange = viewModel::setWordWrap,
+                        tag = "word_wrap",
+                    )
+                    HorizontalDivider()
+                    SwitchRow(
+                        title = "Line numbers",
+                        text = "Show the number of each line next to the text",
+                        isOn = settings.lineNumbers,
+                        onChange = viewModel::setLineNumbers,
+                        tag = "line_numbers",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SortChoices(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit) {
+    Choices(SortField.entries, sorting.field, { it.label }, "sort") { field -> onChange { it.copy(field = field) } }
+    Choices(SortDirection.entries, sorting.direction, { it.labelFor(sorting.field) }, "order") { direction ->
+        onChange { it.copy(direction = direction) }
+    }
+}
+
+@Composable
+private fun StartupServers(servers: List<ServerProfile>, selectedId: String?, onSelect: (String) -> Unit) {
+    if (servers.isEmpty()) {
+        Text(
+            "There are no saved servers yet. Add one in the Servers tab first.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    servers.forEach { server ->
+        val isSelected = server.id == selectedId
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .selectable(isSelected, role = Role.RadioButton) { onSelect(server.id) }
+                .padding(horizontal = 4.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(isSelected, onClick = null)
+            Column {
+                Text(
+                    server.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    server.address.url,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, text: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (text != null) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            content()
+        }
+    }
+}
+
+/** One chip per option. Each has the test tag `<tag>_<option>`. */
+@Composable
+private fun <T : Enum<T>> Choices(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    tag: String,
+    onSelect: (T) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                label = { Text(label(option)) },
+                modifier = Modifier.testTag("${tag}_${option.name.lowercase()}"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, text: String, isOn: Boolean, onChange: (Boolean) -> Unit, tag: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(isOn, role = Role.Switch, onValueChange = onChange)
+            .testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(isOn, onCheckedChange = null)
+    }
+}
+
+private val StartupBehavior.label: String
+    get() = when (this) {
+        StartupBehavior.LAST_OPENED -> "Last opened server"
+        StartupBehavior.SPECIFIC_SERVER -> "Specific server"
+        StartupBehavior.SERVERS_TAB -> "Server list"
+    }
+
+private val ThemeMode.label: String
+    get() = when (this) {
+        ThemeMode.SYSTEM -> "Same as device"
+        ThemeMode.LIGHT -> "Squirrel Light"
+        ThemeMode.DARK -> "Ayu Dark"
+    }
+
+private val SortField.label: String
+    get() = when (this) {
+        SortField.NAME -> "Name"
+        SortField.SIZE -> "Size"
+        SortField.DATE -> "Date"
+    }
+
+private fun SortDirection.labelFor(field: SortField): String {
+    val isAscending = this == SortDirection.ASC
+    return when (field) {
+        SortField.NAME -> if (isAscending) "A to Z" else "Z to A"
+        SortField.SIZE -> if (isAscending) "Smallest first" else "Largest first"
+        SortField.DATE -> if (isAscending) "Oldest first" else "Newest first"
+    }
+}

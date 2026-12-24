@@ -2,7 +2,6 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.kotlin.serialization)
-  alias(libs.plugins.google.devtools.ksp)
 }
 
 // The release key comes from the environment. Without it, release builds are unsigned.
@@ -61,8 +60,7 @@ android {
       "AndroidGradlePluginVersion",
       "OldTargetApi",
     )
-    // Only for the old com.example app. Removed with it in S-8.
-    baseline = file("lint-baseline.xml")
+    warningsAsErrors = true
   }
   testOptions { unitTests { isReturnDefaultValues = true } }
   dependenciesInfo {
@@ -70,6 +68,8 @@ android {
     includeInBundle = true
   }
 }
+
+kotlin { compilerOptions { allWarningsAsErrors = true } }
 
 // Gradle does not see these inputs by itself, and would reuse old test results after they change.
 tasks.withType<Test>().configureEach {
@@ -97,7 +97,7 @@ dependencies {
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.core.ktx)
-  implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.datastore)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -107,12 +107,6 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
-
-  // Used only by the old com.example code. Removed in S-8.
-  implementation(libs.androidx.room.ktx)
-  implementation(libs.androidx.room.runtime)
-  implementation(libs.coil.compose)
-  ksp(libs.androidx.room.compiler)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

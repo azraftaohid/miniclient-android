@@ -99,7 +99,11 @@ private const val MAX_CAUSES = 10
  *
  * It needs the host name while it checks the certificate, so it is an [X509ExtendedTrustManager]. Without
  * a host name, only the system's rules apply.
+ *
+ * Lint warns about every trust manager that is not Android's own. Accepting one approved certificate needs
+ * one (`M-7`), and this one leaves every other certificate to the system. The owner agreed to this exception.
  */
+@Suppress("CustomX509TrustManager")
 internal class ServerTrust(
     private val host: String,
     private val approved: ApprovedCertificate?,
