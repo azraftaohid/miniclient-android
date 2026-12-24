@@ -114,6 +114,11 @@ sealed interface ServerError {
         override val message get() = "The server sent a web page instead of the file."
     }
 
+    /** The file has bytes that no text has, so it is not shown as text (`A-6`). */
+    data object NotText : ServerError {
+        override val message get() = "This file is not text, so it cannot be shown here."
+    }
+
     data class TooLarge(val limitBytes: Long) : ServerError {
         override val message get() = "This is larger than the limit of ${FileTypes.formatBytes(limitBytes)}."
     }

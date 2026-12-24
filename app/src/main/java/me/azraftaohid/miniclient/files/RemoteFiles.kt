@@ -1,6 +1,7 @@
 package me.azraftaohid.miniclient.files
 
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -13,12 +14,14 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.Sorting
+import me.azraftaohid.miniclient.core.TextDocument
 import me.azraftaohid.miniclient.protocol.HttpClients
 import me.azraftaohid.miniclient.protocol.Listing
 import me.azraftaohid.miniclient.protocol.ListingEntry
@@ -77,6 +80,14 @@ data class RemoteEntry(
 )
 
 /**
+ * The text of a file, for reading it.
+ *
+ * @property isEditable whether an editor could write the text back without changing anything else (`A-6`, `INV-10`).
+ *   If false, some characters can look different from what the author typed.
+ */
+class RemoteText(val text: String, val isEditable: Boolean)
+
+/**
  * The only way for screens to read or change what is on a server (Blueprint section 3.2). Paths are relative
  * to the server's root, which can be above the saved address. All functions throw [ServerException] if they fail.
  */
@@ -121,6 +132,39 @@ class RemoteFiles(
         val page = apiFor(server, root).openFolder(folder, sorting)
         rememberRoot(server, page)
         return page.toRemotePage(address.copy(path = RemotePath(root.segments + folder.segments)))
+    }
+
+    /**
+     * Reads a text file of up to [Limits.VIEW_TEXT]. Fails with [ServerError.TooLarge] as soon as there is more
+     * (`INV-27`), and with [ServerError.NotText] if it is not text.
+     *
+     * @param file the root stands for the server's saved address, if that leads to a file
+     */
+    suspend fun readText(serverId: String, file: RemotePath): RemoteText {
+        val server = find(serverId)
+        val content = apiFor(server, findRootOf(file, server)).readFile(file, Limits.VIEW_TEXT)
+        return withContext(Dispatchers.Default) { decodeText(content.bytes) }
+    }
+
+    /**
+     * The URL to share [file], without any password (`INV-1`). It is the one in the folder's page, which can lead
+     * to another server (`A-17`). A file that no page lists has only its own address.
+     */
+    suspend fun linkTo(serverId: String, file: RemotePath): String {
+        val folder = file.parent
+        if (folder != null) {
+            val page = try {
+                open(serverId, folder, Sorting())
+            } catch (e: ServerException) {
+                // The server may hide its folders and still share the files in them.
+                if (e.error != ServerError.NotFound) throw e
+                null
+            }
+            val entries = (page as? RemotePage.Folder)?.entries.orEmpty()
+            entries.find { it.name == file.name && !it.isFolder }?.let { return it.link }
+        }
+        val server = find(serverId)
+        return server.address.copy(path = RemotePath(findRootOf(file, server).segments + file.segments)).url
     }
 
     /** Creates the folder [name] in [parent]. Fails with [ServerError.NameTaken] if it exists (`B-18`). */
@@ -216,6 +260,10 @@ class RemoteFiles(
     private suspend fun findRoot(server: ServerProfile): RemotePath =
         knownRoot(server) ?: (openAddress(server, Sorting()) as? ServerPage.Folder)?.listing?.root ?: server.address.path
 
+    /** An address that leads to a file is the root for that file, so there is nothing to look for. */
+    private suspend fun findRootOf(file: RemotePath, server: ServerProfile): RemotePath =
+        if (file.isRoot) server.address.path else findRoot(server)
+
     private fun rememberRoot(server: ServerProfile, page: ServerPage) {
         if (page is ServerPage.Folder) roots[server.id] = KnownRoot(server.address, page.listing.root)
     }
@@ -230,6 +278,13 @@ class RemoteFiles(
         /** How many folder sizes are calculated at the same time. Each can read a whole disk. */
         const val SIZE_REQUESTS = 4
     }
+}
+
+private fun decodeText(bytes: ByteArray): RemoteText {
+    TextDocument.decodeOrNull(bytes)?.let { return RemoteText(it.text, isEditable = true) }
+    if (0.toByte() in bytes) throw ServerException(ServerError.NotText)
+    // Any byte is a character here, so nothing is left out.
+    return RemoteText(bytes.toString(Charsets.ISO_8859_1), isEditable = false)
 }
 
 /** @param address where the page was found */

@@ -59,6 +59,8 @@ import me.azraftaohid.miniclient.ui.settings.SettingsScreen
 import me.azraftaohid.miniclient.ui.settings.SettingsViewModel
 import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 import me.azraftaohid.miniclient.ui.transfers.TransfersScreen
+import me.azraftaohid.miniclient.ui.viewer.ViewerScreen
+import me.azraftaohid.miniclient.ui.viewer.ViewerViewModel
 
 /** A place in the app. It carries only server IDs, paths and draft IDs, because Android saves it to disk. */
 sealed interface Route
@@ -78,6 +80,19 @@ data class BrowseRoute(val serverId: String? = null, val folder: String? = null)
     constructor(serverId: String, path: RemotePath) : this(serverId, "/" + path.encode())
 
     val path: RemotePath? get() = folder?.let(RemotePath::decodeOrNull)
+}
+
+/**
+ * One open file, in the history of the Browse tab.
+ *
+ * @property file the encoded path below the server's root, with a slash at the start. The root itself stands for the
+ *   file of a server that shares nothing else.
+ */
+@Serializable
+data class ViewerRoute(val serverId: String, val file: String) : Route {
+    constructor(serverId: String, path: RemotePath) : this(serverId, "/" + path.encode())
+
+    val path: RemotePath get() = requireNotNull(RemotePath.decodeOrNull(file)) { "Not a path" }
 }
 
 @Serializable
@@ -106,7 +121,9 @@ fun MiniClientUi(graph: AppGraph) {
 private fun AppNavigation(graph: AppGraph, startServerId: String?) {
     val navController = rememberNavController()
     val entry by navController.currentBackStackEntryAsState()
-    val selected = Tab.entries.find { entry?.destination?.hasRoute(it.route::class) == true }
+    val selected = entry?.destination?.let { screen ->
+        if (screen.hasRoute<ViewerRoute>()) Tab.BROWSE else Tab.entries.find { screen.hasRoute(it.route::class) }
+    }
     val scrollToTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val select = { tab: Tab ->
         if (tab == Tab.BROWSE && selected == Tab.BROWSE) navController.returnToTop(scrollToTop) else navController.open(tab)
@@ -162,6 +179,13 @@ private fun Screens(
             val navigation = remember(navController, entry) { navController.browseFrom(entry, route) }
             BrowseScreen(viewModel, navigation, scrollToTop)
         }
+        composable<ViewerRoute> { entry ->
+            val route = entry.toRoute<ViewerRoute>()
+            val viewModel = viewModel {
+                ViewerViewModel(route.serverId, route.path, graph.files, graph.servers, graph.settings)
+            }
+            ViewerScreen(viewModel, onBack = { navController.ifCurrent(entry) { navController.popBackStack() } })
+        }
         composable<TransfersRoute> { TransfersScreen() }
         composable<SettingsRoute> { SettingsScreen(viewModel { SettingsViewModel(graph.settings, graph.servers) }) }
     }
@@ -194,14 +218,18 @@ private fun NavHostController.openServer(id: String) {
     }
 }
 
+/** A second tap during the animation would otherwise open or close two screens. */
+private fun NavHostController.ifCurrent(entry: NavBackStackEntry, action: () -> Unit) {
+    if (currentBackStackEntry?.id == entry.id) action()
+}
+
 private fun NavHostController.browseFrom(entry: NavBackStackEntry, route: BrowseRoute): BrowseNavigation {
     val serverId = route.serverId.orEmpty()
-    // A second tap during the animation would otherwise open the folder twice.
-    fun ifCurrent(action: () -> Unit) = if (currentBackStackEntry?.id == entry.id) action() else Unit
     return BrowseNavigation(
-        openFolder = { path -> ifCurrent { navigate(BrowseRoute(serverId, path)) } },
+        openFolder = { path -> ifCurrent(entry) { navigate(BrowseRoute(serverId, path)) } },
+        openFile = { path -> ifCurrent(entry) { navigate(ViewerRoute(serverId, path)) } },
         openAncestor = { path, startPath ->
-            ifCurrent {
+            ifCurrent(entry) {
                 // Its entry still has the scroll position (`N-3`). There is none if the saved address is further down.
                 val isBack = popBackStack(BrowseRoute(serverId, path), inclusive = false) ||
                     path == startPath && popBackStack(BrowseRoute(serverId), inclusive = false)
@@ -213,7 +241,12 @@ private fun NavHostController.browseFrom(entry: NavBackStackEntry, route: Browse
 
 /** Tapping the Browse tab again goes to where the server opened. Already there, it only scrolls (`VIEW-06`). */
 private fun NavHostController.returnToTop(scrollToTop: MutableSharedFlow<Unit>) {
-    val route = currentBackStackEntry?.toRoute<BrowseRoute>() ?: return
+    val entry = currentBackStackEntry ?: return
+    if (entry.destination.hasRoute<ViewerRoute>()) {
+        popBackStack(BrowseRoute(entry.toRoute<ViewerRoute>().serverId), inclusive = false)
+        return
+    }
+    val route = entry.toRoute<BrowseRoute>()
     val isAtTop = route.folder == null || route.path?.isRoot == true
     if (isAtTop) scrollToTop.tryEmit(Unit) else popBackStack(BrowseRoute(route.serverId), inclusive = false)
 }

@@ -41,21 +41,26 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
+import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.RemotePath
+import me.azraftaohid.miniclient.core.ViewerKind
 import me.azraftaohid.miniclient.files.RemoteEntry
 import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
+import me.azraftaohid.miniclient.ui.common.rememberCopier
 import me.azraftaohid.miniclient.ui.servers.ConnectionQuestion
 
 /**
- * What the folder screen can open. S-12 adds files.
+ * What the folder screen can open.
  *
  * @property openFolder shows a folder below the current one
+ * @property openFile shows a file in the viewer
  * @property openAncestor returns to a folder above. `startPath` is where the server's saved address is.
  */
 class BrowseNavigation(
     val openFolder: (RemotePath) -> Unit,
+    val openFile: (RemotePath) -> Unit,
     val openAncestor: (path: RemotePath, startPath: RemotePath?) -> Unit,
 )
 
@@ -169,7 +174,7 @@ private fun FolderList(
     navigation: BrowseNavigation,
     onDelete: (RemoteEntry) -> Unit,
 ) {
-    val copyLink = rememberLinkCopier()
+    val copy = rememberCopier()
     val entries = remember(folder, state.filter, state.sorting) { state.visibleEntries() }
     LazyColumn(
         state = listState,
@@ -184,12 +189,17 @@ private fun FolderList(
         val permissions = folder.permissions()
         if (permissions.isNotEmpty()) item(contentType = "permissions") { Permissions(permissions) }
         items(entries, key = { it.name }, contentType = { "entry" }) { entry ->
-            val open = { navigation.openFolder(folder.path.child(entry.name)) }
+            val path = folder.path.child(entry.name)
             EntryRow(
                 entry,
                 size = if (entry.isFolder) state.folderSizes[entry.name] else entry.size,
-                onClick = open.takeIf { entry.isFolder },
-                onCopyLink = { copyLink(entry.link) },
+                onClick = when {
+                    entry.isFolder -> ({ navigation.openFolder(path) })
+                    // S-13 adds the other types.
+                    FileTypes.viewerKind(entry.name) in textKinds -> ({ navigation.openFile(path) })
+                    else -> null
+                },
+                onCopyLink = { copy("Link", entry.link) },
                 onDelete = { onDelete(entry) }.takeIf { entry.canDelete },
             )
         }
@@ -205,6 +215,8 @@ private fun FolderList(
         }
     }
 }
+
+private val textKinds = setOf(ViewerKind.TEXT, ViewerKind.MARKDOWN)
 
 /** What the server allows in this folder. */
 private fun RemotePage.Folder.permissions(): List<String> = listOfNotNull(

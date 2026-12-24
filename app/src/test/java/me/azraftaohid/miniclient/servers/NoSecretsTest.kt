@@ -19,6 +19,7 @@ import me.azraftaohid.miniclient.ui.BrowseRoute
 import me.azraftaohid.miniclient.ui.ServersRoute
 import me.azraftaohid.miniclient.ui.SettingsRoute
 import me.azraftaohid.miniclient.ui.TransfersRoute
+import me.azraftaohid.miniclient.ui.ViewerRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,6 +42,7 @@ class NoSecretsTest {
         TextDocument.serializer(),
         ServersRoute.serializer(),
         BrowseRoute.serializer(),
+        ViewerRoute.serializer(),
         TransfersRoute.serializer(),
         SettingsRoute.serializer(),
     ).map { it.descriptor }
