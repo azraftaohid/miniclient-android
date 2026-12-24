@@ -210,6 +210,12 @@ private fun FolderList(
                 )
             }
         }
+        state.readme?.let { readme ->
+            // The key keeps the page while the filter changes the items above it (`VIEW-02`). No name has a slash.
+            item(key = "readme:/${readme.path.encode()}", contentType = "readme") {
+                ReadmeCard(readme, navigation.openFile, navigation.openFolder)
+            }
+        }
     }
 }
 

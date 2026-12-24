@@ -43,6 +43,7 @@ sealed interface RemotePage {
     /**
      * @property path the folder's location below the server's root
      * @property entries in the order that was asked for
+     * @property readmeName the README that belongs under the list, or null. It is an ordinary file (`B-23`).
      * @property sizeApiPath for [RemoteFiles.resolveFolderSizes]. It is there even if the server has no sizes (`B-15`).
      */
     data class Folder(
@@ -52,6 +53,7 @@ sealed interface RemotePage {
         val canCreateFolder: Boolean,
         val canDelete: Boolean,
         val hasArchives: Boolean,
+        val readmeName: String?,
         val sizeApiPath: String?,
     ) : RemotePage
 
@@ -213,14 +215,14 @@ class RemoteFiles(
     }
 
     /**
-     * Reads a text file of up to [Limits.VIEW_TEXT]. Fails with [ServerError.TooLarge] as soon as there is more
+     * Reads a text file of up to [limitBytes]. Fails with [ServerError.TooLarge] as soon as there is more
      * (`INV-27`), and with [ServerError.NotText] if it is not text.
      *
      * @param file as in [fileInfo]
      */
-    suspend fun readText(serverId: String, file: RemotePath): RemoteText {
+    suspend fun readText(serverId: String, file: RemotePath, limitBytes: Long = Limits.VIEW_TEXT): RemoteText {
         val server = find(serverId)
-        val content = apiFor(server, findRootOf(file, server)).readFile(file, Limits.VIEW_TEXT)
+        val content = apiFor(server, findRootOf(file, server)).readFile(file, limitBytes)
         return withContext(Dispatchers.Default) { decodeText(content.bytes) }
     }
 
@@ -427,6 +429,7 @@ private fun Listing.toFolder() = RemotePage.Folder(
     canCreateFolder = canCreateFolder,
     canDelete = canDelete,
     hasArchives = archiveFormats.isNotEmpty(),
+    readmeName = readmeName?.takeIf(RemotePath::isValidName),
     sizeApiPath = sizeApiPath,
 )
 

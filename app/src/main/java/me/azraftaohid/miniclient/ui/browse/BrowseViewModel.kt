@@ -12,11 +12,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import me.azraftaohid.miniclient.core.FileTypes
+import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.Sorting
+import me.azraftaohid.miniclient.core.ViewerKind
 import me.azraftaohid.miniclient.files.RemoteEntry
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.files.RemotePage
@@ -29,6 +32,21 @@ import me.azraftaohid.miniclient.servers.ServerSaver
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.servers.VerifiedServer
 import me.azraftaohid.miniclient.storage.SettingsStore
+import me.azraftaohid.miniclient.ui.markdown.MarkdownSource
+
+/**
+ * The README of the folder. The server's own rendering of it is not used (`B-23`).
+ *
+ * @property text null if it cannot be shown
+ * @property markdown null for plain text
+ * @property error why there is no [text]
+ */
+class Readme(
+    val path: RemotePath,
+    val text: String?,
+    val markdown: MarkdownSource?,
+    val error: ServerError? = null,
+)
 
 /** Something that the user is about to do in this folder. The error of the last attempt stays with it. */
 sealed interface FolderAction {
@@ -58,6 +76,7 @@ data class BrowseFailure(val error: ServerError, val address: ServerAddress)
  * @property filter null while the filter bar is closed
  * @property question what the user has to decide before the folder can be loaded
  * @property folderSizes by name, if the server calculates them (`R-7`)
+ * @property readme null until it has been read, or if there is none (`R-9`)
  * @property action null while no dialog for an action is open
  */
 data class BrowseState(
@@ -74,6 +93,7 @@ data class BrowseState(
     val failure: BrowseFailure? = null,
     val question: ConnectionResult? = null,
     val folderSizes: Map<String, String> = emptyMap(),
+    val readme: Readme? = null,
     val action: FolderAction? = null,
 ) {
     /** The items to show. An empty filter always means all of them (`PROT-06`). */
@@ -107,6 +127,7 @@ class BrowseViewModel(
     /** The load or connection that is running. Only this one may change what is shown (`VIEW-06`). */
     private var work: Job? = null
     private var sizing: Job? = null
+    private var reading: Job? = null
     private var acting: Job? = null
     private var isMarkedConnected = false
 
@@ -127,7 +148,7 @@ class BrowseViewModel(
         .distinctUntilChanged()
         .collect { server ->
             if (server == null) {
-                listOf(work, sizing, acting).forEach { it?.cancel() }
+                listOf(work, sizing, reading, acting).forEach { it?.cancel() }
                 current.update { BrowseState(isClosed = true) }
             } else {
                 current.update { it.copy(server = server) }
@@ -175,7 +196,31 @@ class BrowseViewModel(
                 failure = null,
             )
         }
-        if (page is RemotePage.Folder) loadSizes(id, page)
+        reading?.cancel()
+        if (page is RemotePage.Folder) {
+            loadSizes(id, page)
+            loadReadme(id, page)
+        }
+    }
+
+    /** Reads the README once for every time the folder is loaded. The old one stays until the new one arrives. */
+    private fun loadReadme(id: String, page: RemotePage.Folder) {
+        val path = page.readmeName?.let(page.path::child)
+        if (path == null) {
+            current.update { it.copy(readme = null) }
+            return
+        }
+        reading = viewModelScope.launch {
+            val isMarkdown = FileTypes.viewerKind(path.segments.last()) == ViewerKind.MARKDOWN
+            val source = if (isMarkdown) MarkdownSource(files, id, path) else null
+            val readme = try {
+                Readme(path, files.readText(id, path, Limits.RENDER_MARKDOWN).text, source)
+            } catch (e: ServerException) {
+                Readme(path, text = null, source, e.error)
+            }
+            ensureActive()
+            current.update { it.copy(readme = readme) }
+        }
     }
 
     private fun loadSizes(id: String, page: RemotePage.Folder) {

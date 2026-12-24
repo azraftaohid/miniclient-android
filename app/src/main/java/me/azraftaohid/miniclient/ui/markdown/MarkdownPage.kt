@@ -31,7 +31,7 @@ private val assetName = Regex("""/((?:fonts/)?[A-Za-z0-9_-]+\.(html|js|css|woff2
 private val assetTypes = mapOf("html" to "text/html", "js" to "text/javascript", "css" to "text/css", "woff2" to "font/woff2")
 
 /** What a document's links and relative addresses refer to. */
-internal class MarkdownSource(private val files: RemoteFiles, private val serverId: String, private val file: RemotePath) {
+class MarkdownSource(private val files: RemoteFiles, private val serverId: String, private val file: RemotePath) {
     /** Two sources with the same key show the same document. */
     val key: String get() = "$serverId/${file.encode()}"
 
