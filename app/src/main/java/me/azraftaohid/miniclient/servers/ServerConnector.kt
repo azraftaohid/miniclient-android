@@ -71,7 +71,8 @@ sealed interface ConnectionResult {
         fun answer(user: String, password: String): ConnectionAttempt = attempt.copy(user = user, password = password)
     }
 
-    data class Failed(val error: ServerError) : ConnectionResult
+    /** @property address the one that failed. Its scheme can differ from the one that was tried first. */
+    data class Failed(val error: ServerError, val address: ServerAddress) : ConnectionResult
 }
 
 /**
@@ -106,7 +107,7 @@ sealed interface ServerContent {
 
 /**
  * Checks a new or changed address step by step (Blueprint section 3.5). It stops at the first step that
- * needs the user, and stores nothing. Every call begins with a request that has no password (`INV-5`).
+ * needs the user, and stores nothing. Every call of [connect] begins with a request that has no password (`INV-5`).
  *
  * @param resolve returns every IP address of a host name
  */
@@ -118,7 +119,7 @@ class ServerConnector(
         val address = attempt.address
         if (address.scheme == Scheme.HTTP) {
             when (withContext(Dispatchers.IO) { address.findHostScope(resolve) }) {
-                HostScope.UNRESOLVED -> return ConnectionResult.Failed(ServerError.UnknownHost(address.host))
+                HostScope.UNRESOLVED -> return ConnectionResult.Failed(ServerError.UnknownHost(address.host), address)
                 HostScope.PUBLIC -> if (!attempt.isPublicHttpAccepted) {
                     return ConnectionResult.ConfirmPublicHttp(address, attempt.copy(isPublicHttpAccepted = true))
                 }
@@ -146,14 +147,43 @@ class ServerConnector(
         return verified(attempt, page)
     }
 
-    private suspend fun sendPassword(attempt: ConnectionAttempt): ConnectionResult {
-        val access = ServerAccess(attempt.address, attempt.user, attempt.password, attempt.approvedCertificate)
-        val page = try {
-            MiniserveApi(clients.separate(), access).openAddress()
+    /**
+     * Connects to a saved server whose address is unchanged. The password goes along with the first request,
+     * and an address without HTTPS is not asked about again (`OD-9`).
+     *
+     * If the server now uses HTTPS, this fails with [ServerError.NowUsesHttps]. The user decides whether to
+     * [connect] to the new address.
+     *
+     * @param password empty if none is saved
+     */
+    suspend fun reconnect(server: ServerProfile, password: String): ConnectionResult {
+        val attempt = ConnectionAttempt(
+            address = server.address,
+            user = server.user,
+            password = password,
+            approvedCertificate = server.approvedCertificate,
+            isPublicHttpAccepted = true,
+        )
+        return try {
+            verified(attempt, open(attempt))
         } catch (e: ServerException) {
-            return resultOf(e, attempt)
+            if (e.error is ServerError.NowUsesHttps) {
+                ConnectionResult.Failed(e.error, attempt.address)
+            } else {
+                resultOf(e, attempt)
+            }
         }
-        return verified(attempt, page)
+    }
+
+    private suspend fun sendPassword(attempt: ConnectionAttempt): ConnectionResult = try {
+        verified(attempt, open(attempt))
+    } catch (e: ServerException) {
+        resultOf(e, attempt)
+    }
+
+    private suspend fun open(attempt: ConnectionAttempt): ServerPage {
+        val access = ServerAccess(attempt.address, attempt.user, attempt.password, attempt.approvedCertificate)
+        return MiniserveApi(clients.separate(), access).openAddress()
     }
 
     private suspend fun resultOf(failure: ServerException, attempt: ConnectionAttempt): ConnectionResult =
@@ -166,7 +196,7 @@ class ServerConnector(
             is ServerError.NowUsesHttps -> connect(attempt.copy(address = error.newAddress))
             ServerError.PasswordRequired -> ConnectionResult.EnterPassword(wasRefused = false, attempt)
             ServerError.WrongPassword -> ConnectionResult.EnterPassword(wasRefused = true, attempt)
-            else -> ConnectionResult.Failed(error)
+            else -> ConnectionResult.Failed(error, attempt.address)
         }
 
     private fun verified(attempt: ConnectionAttempt, page: ServerPage) = VerifiedServer(

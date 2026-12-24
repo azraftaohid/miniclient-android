@@ -105,7 +105,8 @@ sealed interface ServerError {
 
     /** The address answers, but not with a miniserve page. */
     data object NotMiniserve : ServerError {
-        override val message get() = "This is not a miniserve page."
+        override val message
+            get() = "This address answers, but not with a miniserve page. It may be another website or a login page."
     }
 
     /** The answer has no `Content-Disposition` header, so it is a web page and not the file (`INV-19`). */

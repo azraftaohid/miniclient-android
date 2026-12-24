@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import me.azraftaohid.miniclient.core.Scheme
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.protocol.HttpClients
+import me.azraftaohid.miniclient.protocol.address
 import me.azraftaohid.miniclient.protocol.approved
 import me.azraftaohid.miniclient.protocol.httpsServer
 import me.azraftaohid.miniclient.protocol.redirect
@@ -48,6 +49,8 @@ class ServerConnectorTest {
     private val connector = ServerConnector(HttpClients(trusting(authority)))
 
     private fun connect(attempt: ConnectionAttempt) = runBlocking { connector.connect(attempt) }
+
+    private fun failureOf(attempt: ConnectionAttempt) = connect(attempt).expect<ConnectionResult.Failed>().error
 
     private fun MockWebServer.typed(scheme: String = "") = "$scheme${hostName}:$port"
 
@@ -136,10 +139,7 @@ class ServerConnectorTest {
         val question = connect(attempt(https.typed(), "me", "secret")).expect<ConnectionResult.ApproveCertificate>()
         assertNull(question.ifApproved.httpFallback)
         https.close()
-        assertEquals(
-            ConnectionResult.Failed(ServerError.Unreachable(https.hostName)),
-            connect(question.ifApproved),
-        )
+        assertEquals(ServerError.Unreachable(https.hostName), failureOf(question.ifApproved))
     }
 
     @Test
@@ -200,7 +200,7 @@ class ServerConnectorTest {
     fun `HTTPS to HTTP is refused`() {
         https.enqueue(redirect("http://${http.typed()}/"))
         val attempt = attempt(https.typed(), "me", "secret").copy(approvedCertificate = certificate.approved())
-        assertEquals(ConnectionResult.Failed(ServerError.RedirectsToHttp), connect(attempt))
+        assertEquals(ServerError.RedirectsToHttp, failureOf(attempt))
         assertEquals(0, http.requestCount)
     }
 
@@ -209,8 +209,8 @@ class ServerConnectorTest {
         val target = "http://${other.typed()}/login"
         http.enqueue(redirect(target))
         assertEquals(
-            ConnectionResult.Failed(ServerError.RedirectsElsewhere(target)),
-            connect(attempt(http.typed("http://"), "me", "secret")),
+            ServerError.RedirectsElsewhere(target),
+            failureOf(attempt(http.typed("http://"), "me", "secret")),
         )
         assertEquals(0, other.requestCount)
     }
@@ -222,8 +222,8 @@ class ServerConnectorTest {
         val port = ServerSocket(0).use { it.localPort }
         for (scheme in listOf("", "http://", "https://")) {
             assertEquals(
-                ConnectionResult.Failed(ServerError.Unreachable("127.0.0.1")),
-                connect(attempt("${scheme}127.0.0.1:$port")),
+                ServerError.Unreachable("127.0.0.1"),
+                failureOf(attempt("${scheme}127.0.0.1:$port")),
             )
         }
     }
@@ -231,8 +231,64 @@ class ServerConnectorTest {
     @Test
     fun `other pages and errors are reported`() {
         http.enqueue(MockResponse.Builder().setHeader("Content-Type", "text/html").body("<h1>Router</h1>").build())
-        assertEquals(ConnectionResult.Failed(ServerError.NotMiniserve), connect(attempt(http.typed("http://"))))
+        assertEquals(ServerError.NotMiniserve, failureOf(attempt(http.typed("http://"))))
         http.enqueue(MockResponse(code = 404))
-        assertEquals(ConnectionResult.Failed(ServerError.NotFound), connect(attempt(http.typed("http://"))))
+        assertEquals(ServerError.NotFound, failureOf(attempt(http.typed("http://"))))
+    }
+
+    @Test
+    fun `a failure names the address that answered`() {
+        PlainHttpServer("<h1>Router</h1>").use { server ->
+            val failed = connect(attempt(server.typedAddress)).expect<ConnectionResult.Failed>()
+            assertEquals(ServerError.NotMiniserve, failed.error)
+            assertEquals("http://${server.typedAddress}/", failed.address.url)
+        }
+    }
+
+    // Saved servers
+
+    private fun saved(server: MockWebServer, user: String = "me") = ServerProfile(
+        id = "a", name = "NAS", address = server.address(), user = user, createdAt = 0,
+    )
+
+    private fun reconnect(server: ServerProfile, password: String = "secret") =
+        runBlocking { connector.reconnect(server, password) }
+
+    @Test
+    fun `a saved server gets the password with the first request`() {
+        http.enqueue(folderPage())
+        reconnect(saved(http)).expect<VerifiedServer>()
+        assertEquals(listOf(secret), http.takePasswords())
+    }
+
+    @Test
+    fun `a saved public address without HTTPS is not asked about again`() {
+        val publicConnector = ServerConnector(HttpClients()) { listOf(publicIp) }
+        val server = saved(http).copy(address = http.address().copy(host = "localhost"))
+        http.enqueue(folderPage())
+        runBlocking { publicConnector.reconnect(server, "secret") }.expect<VerifiedServer>()
+
+        // Not even after the password was wrong.
+        http.enqueue(passwordNeeded)
+        val question = runBlocking { publicConnector.reconnect(server, "old") }.expect<ConnectionResult.EnterPassword>()
+        http.enqueue(folderPage())
+        runBlocking { publicConnector.connect(question.answer("me", "secret")) }.expect<VerifiedServer>()
+    }
+
+    @Test
+    fun `a saved server that now uses HTTPS does not get the password there`() {
+        http.enqueue(redirect("https://${https.typed()}/"))
+        val failed = reconnect(saved(http)).expect<ConnectionResult.Failed>()
+        assertEquals(ServerError.NowUsesHttps(https.address()), failed.error)
+        assertEquals(0, https.requestCount)
+    }
+
+    @Test
+    fun `a changed certificate of a saved server is asked about before the password is sent`() {
+        val old = HeldCertificate.Builder().commonName("nas").build()
+        val question = reconnect(saved(https).copy(approvedCertificate = old.approved()))
+            .expect<ConnectionResult.ApproveCertificate>()
+        assertEquals(ServerError.ChangedCertificate(certificate.approved().details), question.problem)
+        assertEquals(0, https.requestCount)
     }
 }

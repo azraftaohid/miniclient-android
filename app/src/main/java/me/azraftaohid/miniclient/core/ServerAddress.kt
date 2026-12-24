@@ -76,6 +76,7 @@ enum class HostScope {
  * @property port null if the user did not type one
  * @property user the user name from `user:password@host`, or null
  * @property password the password from `user:password@host`, or null
+ * @property text what the user typed, without the user name and password
  */
 class TypedAddress private constructor(
     val scheme: Scheme?,
@@ -84,6 +85,7 @@ class TypedAddress private constructor(
     val path: RemotePath,
     val user: String?,
     val password: String?,
+    val text: String,
 ) {
     fun withScheme(scheme: Scheme): ServerAddress =
         ServerAddress(scheme, host, port ?: scheme.defaultPort, path)
@@ -126,6 +128,7 @@ class TypedAddress private constructor(
                 path = path,
                 user = credentials.takeIf { it.isNotEmpty() }?.substringBefore(':')?.let(::decodeCredential),
                 password = credentials.substringAfter(':', "").takeIf { it.isNotEmpty() }?.let(::decodeCredential),
+                text = prefix?.value.orEmpty() + hostAndPort + location.substring(authority.length),
             )
         }
 

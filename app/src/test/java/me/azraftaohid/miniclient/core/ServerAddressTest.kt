@@ -41,6 +41,13 @@ class ServerAddressTest {
     }
 
     @Test
+    fun `the typed text is kept without the credentials`() {
+        assertEquals("nas:443/a b", parse(" me:p@ss@nas:443/a b?x=1#y ").text)
+        assertEquals("HTTP://nas", parse("HTTP://me@nas").text)
+        assertEquals("nas:8080/", parse("nas:8080/").text)
+    }
+
+    @Test
     fun `equal addresses have equal URLs`() {
         assertEquals("http://nas/", url("http://NAS:80"))
         assertEquals("http://nas/", url("http://nas./"))

@@ -15,10 +15,11 @@ class AppGraph(context: Context) {
     val settings = SettingsStore(context.filesDir, context.noBackupFilesDir)
     val servers = ServerStore(context.filesDir, context.noBackupFilesDir)
     val passwords = PasswordStore(context.noBackupFilesDir)
-
-    // Reading Android's trusted certificates takes a moment, and the first screen does not need them.
-    val httpClients by lazy { HttpClients() }
-    val connector by lazy { ServerConnector(httpClients) }
+    val httpClients = HttpClients()
+    val connector = ServerConnector(httpClients)
+    val serverRemover = ServerRemover(
+        servers, passwords, settings, httpClients, context.cacheDir.resolve(MiniClientApp.PREVIEW_FOLDER),
+    )
 
     /** Talks to a saved server, with its password and approved certificate. */
     suspend fun apiFor(server: ServerProfile): MiniserveApi = MiniserveApi(httpClients, passwords.accessTo(server))

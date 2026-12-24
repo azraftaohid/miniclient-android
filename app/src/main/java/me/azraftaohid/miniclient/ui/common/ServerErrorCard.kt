@@ -1,0 +1,87 @@
+package me.azraftaohid.miniclient.ui.common
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import me.azraftaohid.miniclient.core.ServerAddress
+import me.azraftaohid.miniclient.core.ServerError
+
+/**
+ * Says what went wrong with the server at [address], and offers what helps.
+ *
+ * @param onUpdate saves the server with its new HTTPS address. Offered only if the server has moved there.
+ */
+@Composable
+fun ServerErrorCard(
+    error: ServerError,
+    address: ServerAddress,
+    onUpdate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val openInBrowser = rememberBrowser()
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("server_error"),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(error.message, style = MaterialTheme.typography.bodyMedium)
+            error.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error is ServerError.NowUsesHttps) TextButton(onUpdate) { Text("Update") }
+                error.browserUrl(address)?.let { url ->
+                    TextButton(onClick = { openInBrowser(url) }) { Text("Open in browser") }
+                }
+            }
+        }
+    }
+}
+
+/** What the user can do, if the message alone does not say it. */
+private val ServerError.hint: String?
+    get() = when (this) {
+        is ServerError.RedirectsElsewhere ->
+            "MiniClient connects only to the address you enter. If that page belongs to miniserve, use its address " +
+                "instead. Login pages in front of a server are not supported."
+        is ServerError.NowUsesHttps -> "Your password was not sent. Update the saved address to go on."
+        ServerError.SecureConnectionFailed -> "If the server has no HTTPS, start the address with http://."
+        else -> null
+    }
+
+/** The page that a browser can show instead, or null if that would not help. */
+internal fun ServerError.browserUrl(address: ServerAddress): String? = when (this) {
+    // The server chose this address, so it can be anything, such as a link that opens another app.
+    is ServerError.RedirectsElsewhere -> location.takeIf { Regex("^https?://", RegexOption.IGNORE_CASE) in it }
+    ServerError.NotMiniserve -> address.url
+    else -> null
+}
+
+/** Opens a web page outside the app. */
+@Composable
+fun rememberBrowser(): (String) -> Unit {
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    return { url ->
+        try {
+            uriHandler.openUri(url)
+        } catch (_: IllegalArgumentException) {
+            Toast.makeText(context, "No app can open this page.", Toast.LENGTH_SHORT).show()
+        }
+    }
+}

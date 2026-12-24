@@ -38,10 +38,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import kotlinx.serialization.Serializable
 import me.azraftaohid.miniclient.AppGraph
 import me.azraftaohid.miniclient.ui.browse.BrowseScreen
+import me.azraftaohid.miniclient.ui.browse.BrowseViewModel
 import me.azraftaohid.miniclient.ui.servers.ServersScreen
+import me.azraftaohid.miniclient.ui.servers.ServersViewModel
 import me.azraftaohid.miniclient.ui.settings.SettingsScreen
 import me.azraftaohid.miniclient.ui.settings.SettingsViewModel
 import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
@@ -53,8 +56,9 @@ sealed interface Route
 @Serializable
 data object ServersRoute : Route
 
+/** @property serverId the open server, or null if there is none */
 @Serializable
-data object BrowseRoute : Route
+data class BrowseRoute(val serverId: String? = null) : Route
 
 @Serializable
 data object TransfersRoute : Route
@@ -64,7 +68,7 @@ data object SettingsRoute : Route
 
 private enum class Tab(val label: String, val icon: ImageVector, val route: Route, val tag: String) {
     SERVERS("Servers", Icons.Filled.CloudQueue, ServersRoute, "nav_servers"),
-    BROWSE("Browse", Icons.Filled.FolderOpen, BrowseRoute, "nav_browse"),
+    BROWSE("Browse", Icons.Filled.FolderOpen, BrowseRoute(), "nav_browse"),
     TRANSFERS("Transfers", Icons.Filled.SwapVert, TransfersRoute, "nav_transfers"),
     SETTINGS("Settings", Icons.Filled.Settings, SettingsRoute, "nav_settings"),
 }
@@ -102,8 +106,20 @@ private fun AppNavigation(graph: AppGraph) {
 @Composable
 private fun Screens(navController: NavHostController, graph: AppGraph) {
     NavHost(navController, startDestination = ServersRoute) {
-        composable<ServersRoute> { ServersScreen() }
-        composable<BrowseRoute> { BrowseScreen() }
+        composable<ServersRoute> {
+            val viewModel = viewModel {
+                val remover = graph.serverRemover
+                ServersViewModel(
+                    graph.servers, graph.passwords, graph.connector,
+                    remover::forgetClient, remover::belongingsOf, remover::remove,
+                )
+            }
+            ServersScreen(viewModel, onOpen = navController::openServer)
+        }
+        composable<BrowseRoute> { entry ->
+            val serverId = entry.toRoute<BrowseRoute>().serverId
+            BrowseScreen(viewModel { BrowseViewModel(serverId, graph.servers, graph.passwords, graph.connector) })
+        }
         composable<TransfersRoute> { TransfersScreen() }
         composable<SettingsRoute> { SettingsScreen(viewModel { SettingsViewModel(graph.settings, graph.servers) }) }
     }
@@ -115,6 +131,17 @@ private fun NavHostController.open(tab: Tab) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
+    }
+}
+
+/** Shows a server in the Browse tab, in place of the one that was open there. */
+private fun NavHostController.openServer(id: String) {
+    // Otherwise the tab would return to the server that was open before.
+    clearBackStack<BrowseRoute>()
+    navigate(BrowseRoute(id)) {
+        // Without saveState, the server would become part of the first tab's history.
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
     }
 }
 

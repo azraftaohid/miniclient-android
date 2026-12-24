@@ -31,6 +31,9 @@ class PublicAddressTest {
     private fun connect(connector: ServerConnector, attempt: ConnectionAttempt) =
         runBlocking { connector.connect(attempt) }
 
+    private fun failureOf(connector: ServerConnector, attempt: ConnectionAttempt) =
+        connect(connector, attempt).expect<ConnectionResult.Failed>().error
+
     private val address get() = "http://localhost:${server.port}"
 
     @Test
@@ -81,14 +84,14 @@ class PublicAddressTest {
         )) {
             for (scheme in listOf("http://", "")) {
                 assertEquals(
-                    ConnectionResult.Failed(ServerError.UnknownHost("no-such-host.invalid")),
-                    connect(connector, attempt("${scheme}no-such-host.invalid")),
+                    ServerError.UnknownHost("no-such-host.invalid"),
+                    failureOf(connector, attempt("${scheme}no-such-host.invalid")),
                 )
             }
         }
         assertEquals(
-            ConnectionResult.Failed(ServerError.UnknownHost("no-such-host.invalid")),
-            connect(ServerConnector(HttpClients()), attempt("https://no-such-host.invalid")),
+            ServerError.UnknownHost("no-such-host.invalid"),
+            failureOf(ServerConnector(HttpClients()), attempt("https://no-such-host.invalid")),
         )
     }
 }

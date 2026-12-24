@@ -15,7 +15,7 @@ class MiniClientApp : Application() {
     }
 
     companion object {
-        /** Below the app's `cacheDir`. Holds files that are only being viewed. */
+        /** Below the app's `cacheDir`. Holds files that are only being viewed, in one folder per server ID. */
         const val PREVIEW_FOLDER = "preview"
     }
 }
