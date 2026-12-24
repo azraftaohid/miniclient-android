@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.util.Base64
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -15,6 +16,13 @@ import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 import javax.security.auth.x500.X500Principal
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import me.azraftaohid.miniclient.core.CertificateDetails
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
@@ -26,6 +34,7 @@ import me.azraftaohid.miniclient.core.ServerException
  * @param encoded the certificate in DER form
  * @throws CertificateException if this is not a certificate
  */
+@Serializable(with = ApprovedCertificateSerializer::class)
 class ApprovedCertificate(encoded: ByteArray) {
     private val certificate = CertificateFactory.getInstance("X.509")
         .generateCertificate(encoded.inputStream()) as X509Certificate
@@ -42,6 +51,21 @@ class ApprovedCertificate(encoded: ByteArray) {
     override fun hashCode(): Int = encoded.contentHashCode()
 
     override fun toString(): String = "ApprovedCertificate(${details.sha256})"
+}
+
+/** Writes the certificate as Base64 text. */
+internal object ApprovedCertificateSerializer : KSerializer<ApprovedCertificate> {
+    override val descriptor =
+        PrimitiveSerialDescriptor("me.azraftaohid.miniclient.protocol.ApprovedCertificate", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: ApprovedCertificate) =
+        encoder.encodeString(Base64.getEncoder().encodeToString(value.encoded))
+
+    override fun deserialize(decoder: Decoder): ApprovedCertificate = try {
+        ApprovedCertificate(Base64.getDecoder().decode(decoder.decodeString()))
+    } catch (e: CertificateException) {
+        throw SerializationException("Not a certificate", e)
+    }
 }
 
 /** The certificate that made a request fail, or null if the request failed for another reason. */

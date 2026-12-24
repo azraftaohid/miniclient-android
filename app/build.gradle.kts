@@ -82,6 +82,10 @@ tasks.withType<Test>().configureEach {
   inputs.dir(layout.projectDirectory.dir("src/main/java"))
     .withPropertyName("mainSources")
     .withPathSensitivity(PathSensitivity.RELATIVE)
+  // BackupRulesTest reads the backup rules.
+  inputs.dir(layout.projectDirectory.dir("src/main/res/xml"))
+    .withPropertyName("xmlResources")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 dependencies {
