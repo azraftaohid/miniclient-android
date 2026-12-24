@@ -13,19 +13,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,16 +47,27 @@ import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.ViewerKind
 import me.azraftaohid.miniclient.files.RemoteEntry
 
-/** @param onClick null if the app cannot open this item */
+/**
+ * @param size null if it is not known
+ * @param onClick null if the app cannot open this item
+ * @param onDelete null if the server does not allow it
+ */
 @Composable
-internal fun EntryRow(entry: RemoteEntry, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun EntryRow(
+    entry: RemoteEntry,
+    size: String?,
+    onClick: (() -> Unit)?,
+    onCopyLink: () -> Unit,
+    onDelete: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     ElevatedCard(modifier.fillMaxWidth().testTag("entry_${entry.name}"), shape = MaterialTheme.shapes.medium) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .heightIn(min = 64.dp)
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(start = 14.dp, top = 11.dp, end = 6.dp, bottom = 11.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -55,7 +75,7 @@ internal fun EntryRow(entry: RemoteEntry, onClick: (() -> Unit)?, modifier: Modi
             KindIcon(kind)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Name(entry)
-                val facts = listOfNotNull(entry.size, entry.modified, entry.symlinkTarget?.let { "→ $it" })
+                val facts = listOfNotNull(size, entry.modified, entry.symlinkTarget?.let { "→ $it" })
                 if (facts.isNotEmpty()) {
                     Text(
                         facts.joinToString(" • "),
@@ -65,6 +85,39 @@ internal fun EntryRow(entry: RemoteEntry, onClick: (() -> Unit)?, modifier: Modi
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            EntryMenu(entry.name, onCopyLink, onDelete)
+        }
+    }
+}
+
+@Composable
+private fun EntryMenu(name: String, onCopyLink: () -> Unit, onDelete: (() -> Unit)?) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ isOpen = true }, Modifier.testTag("menu_$name")) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "Actions for $name")
+        }
+        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Copy link") },
+                leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                onClick = {
+                    isOpen = false
+                    onCopyLink()
+                },
+            )
+            if (onDelete != null) {
+                DropdownMenuItem(
+                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
+                    onClick = {
+                        isOpen = false
+                        onDelete()
+                    },
+                )
             }
         }
     }

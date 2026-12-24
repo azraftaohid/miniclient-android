@@ -1,23 +1,18 @@
 package me.azraftaohid.miniclient.ui.browse
 
-import androidx.lifecycle.viewModelScope
-import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.SortDirection
 import me.azraftaohid.miniclient.core.SortField
 import me.azraftaohid.miniclient.core.Sorting
-import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.protocol.ApprovedCertificate
 import me.azraftaohid.miniclient.protocol.HttpClients
@@ -27,17 +22,7 @@ import me.azraftaohid.miniclient.protocol.httpsServer
 import me.azraftaohid.miniclient.protocol.redirect
 import me.azraftaohid.miniclient.protocol.trusting
 import me.azraftaohid.miniclient.servers.ConnectionResult
-import me.azraftaohid.miniclient.servers.PasswordStore
-import me.azraftaohid.miniclient.servers.ServerConnector
-import me.azraftaohid.miniclient.servers.ServerProfile
-import me.azraftaohid.miniclient.servers.ServerSaver
-import me.azraftaohid.miniclient.servers.ServerStore
-import me.azraftaohid.miniclient.servers.accessTo
 import me.azraftaohid.miniclient.servers.passwordNeeded
-import me.azraftaohid.miniclient.storage.JsonStore
-import me.azraftaohid.miniclient.storage.SecretBox
-import me.azraftaohid.miniclient.storage.SettingsStore
-import me.azraftaohid.miniclient.storage.newKey
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -66,29 +51,22 @@ class BrowseViewModelTest {
     private val http = MockWebServer()
     private val https = httpsServer(certificate)
 
-    private val scope = JsonStore.defaultScope()
-    private val key = newKey()
-    private val clients = HttpClients(trusting(authority))
-    private val opened = mutableListOf<BrowseViewModel>()
-
-    private lateinit var servers: ServerStore
-    private lateinit var passwords: PasswordStore
-    private lateinit var settings: SettingsStore
-    private lateinit var files: RemoteFiles
+    private lateinit var app: BrowseSetup
+    private val servers get() = app.servers
+    private val passwords get() = app.passwords
+    private val settings get() = app.settings
+    private val files get() = app.files
 
     @Before
     fun start() {
         Dispatchers.setMain(Dispatchers.Unconfined)
         http.start()
-        servers = ServerStore(folder.root, folder.root, scope)
-        passwords = PasswordStore(folder.root, SecretBox { key }, scope)
-        settings = SettingsStore(folder.root, folder.root, scope)
-        files = RemoteFiles(servers, passwords, clients)
+        app = BrowseSetup(folder.root, HttpClients(trusting(authority)))
     }
 
     @After
     fun stop() {
-        opened.forEach { it.viewModelScope.cancel() }
+        app.close()
         http.close()
         https.close()
         Dispatchers.resetMain()
@@ -100,24 +78,9 @@ class BrowseViewModelTest {
         user: String = "",
         password: String = "",
         approved: ApprovedCertificate? = null,
-    ) = runBlocking {
-        servers.save(ServerProfile("a", "NAS", server.address(path), user, approved, createdAt = 1))
-        if (password.isNotEmpty()) passwords.save("a", password)
-    }
+    ) = app.save(server.address(path), user, password, approved)
 
-    private fun open(path: RemotePath? = null, serverId: String? = "a") = BrowseViewModel(
-        serverId, path, files, servers, passwords, settings,
-        ServerConnector(clients) { listOf(InetAddress.getByName("192.168.1.5")) },
-        ServerSaver(servers, passwords) { clients.evict(passwords.accessTo(it)) },
-    ).also(opened::add)
-
-    private fun BrowseViewModel.await(condition: (BrowseState) -> Boolean): BrowseState = runBlocking {
-        withTimeout(10_000) { state.first(condition) }
-    }
-
-    private fun BrowseViewModel.awaitLoaded() = await { it.page != null && !it.isLoading }
-    private fun BrowseViewModel.awaitFailure() = await { it.failure != null && !it.isLoading }
-    private fun BrowseState.names() = visibleEntries().map { it.name }
+    private fun open(path: RemotePath? = null, serverId: String? = "a") = app.open(path, serverId)
 
     private fun MockWebServer.next(): RecordedRequest = requireNotNull(takeRequest(10, TimeUnit.SECONDS))
 
@@ -392,5 +355,88 @@ class BrowseViewModelTest {
         viewModel.accept()
         viewModel.awaitLoaded()
         assertEquals(certificate.approved(), runBlocking { servers.find("a") }?.approvedCertificate)
+    }
+
+    // Changing the folder
+
+    @Test
+    fun `nothing is deleted before the user confirms it, and the list refreshes afterwards`() {
+        save()
+        var names = listOf("Sub/", "a.md")
+        http.serve {
+            if (it.method == "POST") names = listOf("Sub/")
+            if (it.method == "POST") receiptFor(it) else page(*names.toTypedArray())
+        }
+        val viewModel = open()
+        val entry = viewModel.awaitLoaded().visibleEntries().single { it.name == "a.md" }
+
+        viewModel.askToDelete(entry)
+        assertEquals(FolderAction.Delete(entry), viewModel.state.value.action)
+        viewModel.dismissAction()
+        viewModel.confirmDelete()
+        assertNull(viewModel.state.value.action)
+        assertEquals(1, http.requestCount)
+
+        viewModel.askToDelete(entry)
+        viewModel.confirmDelete()
+        assertEquals(listOf("Sub"), viewModel.await { it.names().size == 1 && it.action == null }.names())
+        http.next()
+        assertEquals("/rm?path=/a.md", http.next().target)
+        assertEquals("/", http.next().url.encodedPath)
+    }
+
+    @Test
+    fun `a symlink is asked about with what would really be deleted`() {
+        save()
+        val rows = """<tr class="entry-type-file"><td><a class="symlink" href="/link">link</a>""" +
+            """<a class="file">../outside.txt</a></td></tr>"""
+        http.enqueue(pageWithRows(rows))
+        val viewModel = open()
+        val entry = viewModel.awaitLoaded().visibleEntries().single()
+        viewModel.askToDelete(entry)
+        val asked = viewModel.state.value.action as FolderAction.Delete
+        val warning = requireNotNull(symlinkWarning(asked.entry))
+        assertTrue(warning, "\"../outside.txt\"" in warning && "outside the shared folder" in warning)
+        assertNotNull(symlinkWarning(entry.copy(symlinkTarget = null)))
+        assertNull(symlinkWarning(entry.copy(isSymlink = false)))
+        assertEquals("Only the list was loaded", 1, http.requestCount)
+    }
+
+    @Test
+    fun `a refused delete says why and loads the folder again`() {
+        save()
+        http.serve { if (it.method == "POST") MockResponse(code = 403) else rootPage }
+        val viewModel = open()
+        viewModel.askToDelete(viewModel.awaitLoaded().visibleEntries().first())
+        viewModel.confirmDelete()
+        val action = viewModel.await { it.action?.error != null }.action as FolderAction.Delete
+        assertEquals(ServerError.Http(403, null), action.error)
+        assertFalse(action.isRunning)
+        // The list, the delete, the check whether the item is gone, and the refresh.
+        repeat(4) { http.next() }
+    }
+
+    @Test
+    fun `a new folder appears, and a name that is taken is refused`() {
+        save()
+        var names = listOf("Sub/")
+        http.serve {
+            if (it.method == "POST") names = listOf("Sub/", "new/")
+            if (it.method == "POST") receiptFor(it) else page(*names.toTypedArray())
+        }
+        val viewModel = open()
+        viewModel.awaitLoaded()
+        viewModel.askForNewFolder()
+        viewModel.createFolder("Sub")
+        assertEquals(ServerError.NameTaken("Sub"), viewModel.await { it.action?.error != null }.action?.error)
+        assertEquals(listOf("Sub"), viewModel.state.value.names())
+        viewModel.createFolder("new")
+        assertEquals(listOf("Sub", "new"), viewModel.await { it.names().size == 2 && it.action == null }.names())
+    }
+
+    @Test
+    fun `names that miniserve reads differently are refused while typing`() {
+        listOf("", "new folder", "a%2Fb", ".hidden", "ü").forEach { assertNull(it, folderNameProblem(it)) }
+        listOf("a/b", "a\\b", ".", "..").forEach { assertNotNull(it, folderNameProblem(it)) }
     }
 }

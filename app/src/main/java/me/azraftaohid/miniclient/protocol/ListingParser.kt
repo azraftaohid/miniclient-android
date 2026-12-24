@@ -34,7 +34,8 @@ data class Listing(
 
 /**
  * @property name taken from the link, because the page's text can look the same for different names (`B-21`)
- * @property link the item's URL as the page links to it, for copying and sharing only (`A-17`)
+ * @property link the item's URL as the page links to it, for copying and sharing only (`A-17`). It never has
+ *   a user name or password (`INV-1`, `N-8`).
  * @property size as the server writes it, or null for folders
  * @property modified the date and time as the server writes it
  * @property modifiedAgo such as `2 hours ago`
@@ -70,6 +71,8 @@ internal sealed interface HtmlPage {
 
 internal object ListingParser {
     private val apiRoute = Regex("""const\s+API_ROUTE\s*=\s*'([^']*)'""")
+    // Only for links that OkHttp cannot read, such as ftp://user:password@host/.
+    private val userInfo = Regex("""^((?:[A-Za-z][A-Za-z0-9+.-]*:)?//)[^/?#]*@""")
     private val downloadParameter = Regex("""[?&]download=([^&]*)""")
 
     /**
@@ -154,9 +157,11 @@ internal object ListingParser {
     }
 
     private fun shareableLink(href: String, isFolder: Boolean, pageUrl: HttpUrl): String {
-        val url = pageUrl.resolve(href) ?: return href
+        val url = pageUrl.resolve(href) ?: return userInfo.replace(href, "$1")
+        val shareable = url.newBuilder().username("").password("")
         // The sort order in folder links is the one this app asked for.
-        return if (isFolder) url.newBuilder().query(null).build().toString() else url.toString()
+        if (isFolder) shareable.query(null)
+        return shareable.build().toString()
     }
 
     private fun Element.textOf(selector: String): String? = selectFirst(selector)?.text()?.ifBlank { null }

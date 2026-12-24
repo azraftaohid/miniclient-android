@@ -17,7 +17,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -38,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import me.azraftaohid.miniclient.core.RemotePath
+import me.azraftaohid.miniclient.files.RemoteEntry
 import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
@@ -74,6 +79,13 @@ fun BrowseScreen(
         modifier = modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BrowseTopBar(state, viewModel, openAncestor) },
+        floatingActionButton = {
+            if ((state.page as? RemotePage.Folder)?.canCreateFolder == true) {
+                FloatingActionButton(viewModel::askForNewFolder, Modifier.testTag("new_folder")) {
+                    Icon(Icons.Filled.CreateNewFolder, contentDescription = "New folder")
+                }
+            }
+        },
     ) { padding ->
         if (state.isClosed) {
             EmptyState("No server open", "Choose one in the Servers tab.", Modifier.padding(padding))
@@ -91,6 +103,11 @@ fun BrowseScreen(
     }
     state.question?.let {
         ConnectionQuestion(it, viewModel::accept, viewModel::enterPassword, viewModel::dismissQuestion)
+    }
+    when (val action = state.action) {
+        null -> Unit
+        is FolderAction.NewFolder -> NewFolderDialog(action, viewModel::createFolder, viewModel::dismissAction)
+        is FolderAction.Delete -> DeleteEntryDialog(action, viewModel::confirmDelete, viewModel::dismissAction)
     }
 }
 
@@ -127,7 +144,7 @@ private fun Content(
             when (val page = state.page) {
                 // The list is left out until there is something to show, because an empty one forgets its position.
                 null -> Scrollable {}
-                is RemotePage.Folder -> FolderList(state, page, listState, navigation)
+                is RemotePage.Folder -> FolderList(state, page, listState, navigation, viewModel::askToDelete)
                 is RemotePage.SingleFile -> Scrollable { SingleFileCard(page) }
                 is RemotePage.Website -> Scrollable { WebsiteCard(page, onDownload = null) }
             }
@@ -150,19 +167,31 @@ private fun FolderList(
     folder: RemotePage.Folder,
     listState: LazyListState,
     navigation: BrowseNavigation,
+    onDelete: (RemoteEntry) -> Unit,
 ) {
+    val copyLink = rememberLinkCopier()
     val entries = remember(folder, state.filter, state.sorting) { state.visibleEntries() }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag("browse_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 8.dp, end = 16.dp,
+            // Leaves room for the button, so that it does not hide the last item's menu.
+            bottom = if (folder.canCreateFolder) 88.dp else 8.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val permissions = folder.permissions()
         if (permissions.isNotEmpty()) item(contentType = "permissions") { Permissions(permissions) }
         items(entries, key = { it.name }, contentType = { "entry" }) { entry ->
             val open = { navigation.openFolder(folder.path.child(entry.name)) }
-            EntryRow(entry, onClick = open.takeIf { entry.isFolder })
+            EntryRow(
+                entry,
+                size = if (entry.isFolder) state.folderSizes[entry.name] else entry.size,
+                onClick = open.takeIf { entry.isFolder },
+                onCopyLink = { copyLink(entry.link) },
+                onDelete = { onDelete(entry) }.takeIf { entry.canDelete },
+            )
         }
         if (entries.isEmpty()) {
             item(contentType = "empty") {

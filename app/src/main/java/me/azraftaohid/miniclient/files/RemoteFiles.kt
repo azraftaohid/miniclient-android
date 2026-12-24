@@ -1,9 +1,18 @@
 package me.azraftaohid.miniclient.files
 
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.ServerAddress
@@ -25,6 +34,7 @@ sealed interface RemotePage {
     /**
      * @property path the folder's location below the server's root
      * @property entries in the order that was asked for
+     * @property sizeApiPath for [RemoteFiles.resolveFolderSizes]. It is there even if the server has no sizes (`B-15`).
      */
     data class Folder(
         val path: RemotePath,
@@ -33,6 +43,7 @@ sealed interface RemotePage {
         val canCreateFolder: Boolean,
         val canDelete: Boolean,
         val hasArchives: Boolean,
+        val sizeApiPath: String?,
     ) : RemotePage
 
     /**
@@ -50,7 +61,9 @@ sealed interface RemotePage {
 /**
  * @property size as the server writes it, or null for folders
  * @property modified how long ago the item was changed, or the date if the server does not say
+ * @property isSymlink false can also mean that the server does not mark links (`B-16`)
  * @property symlinkTarget where a symlink leads, if the server says so
+ * @property link the URL to copy or share, exactly as the server links to the item, without any password
  */
 data class RemoteEntry(
     val name: String,
@@ -59,6 +72,8 @@ data class RemoteEntry(
     val modified: String?,
     val isSymlink: Boolean,
     val symlinkTarget: String?,
+    val canDelete: Boolean,
+    val link: String,
 )
 
 /**
@@ -75,12 +90,27 @@ class RemoteFiles(
     /** By server ID. Only a folder's page tells where the root is (`B-4`). */
     private val roots = ConcurrentHashMap<String, KnownRoot>()
 
+    /** What is known about folder sizes, by server ID. */
+    private val sizeSupport = ConcurrentHashMap<String, SizeSupport>()
+
+    private class SizeSupport {
+        val probe = Mutex()
+
+        /** Null until one folder was asked for. */
+        var isOn: Boolean? = null
+    }
+
     private val changes = MutableSharedFlow<RemoteRef>(extraBufferCapacity = 64)
 
     /** The folders whose content has changed. Every open view of such a folder reloads (`INV-26`). */
     val changedFolders: SharedFlow<RemoteRef> = changes.asSharedFlow()
 
     suspend fun announceChange(folder: RemoteRef) = changes.emit(folder)
+
+    /** Forgets what the server could do before. Call this whenever the user connects to it. */
+    fun startConnection(serverId: String) {
+        sizeSupport.remove(serverId)
+    }
 
     /** @param folder null opens the server's saved address (`A-15`) */
     suspend fun open(serverId: String, folder: RemotePath?, sorting: Sorting): RemotePage {
@@ -91,6 +121,71 @@ class RemoteFiles(
         val page = apiFor(server, root).openFolder(folder, sorting)
         rememberRoot(server, page)
         return page.toRemotePage(address.copy(path = RemotePath(root.segments + folder.segments)))
+    }
+
+    /** Creates the folder [name] in [parent]. Fails with [ServerError.NameTaken] if it exists (`B-18`). */
+    suspend fun createFolder(serverId: String, parent: RemotePath, name: String) =
+        change(serverId, parent) { it.createFolder(parent, name) }
+
+    /**
+     * Deletes a file, or a folder with everything in it. The user must have confirmed it (`INV-12`).
+     *
+     * If the item is a symlink, miniserve deletes what it points to (`B-16`).
+     */
+    suspend fun deleteEntry(serverId: String, item: RemotePath) {
+        val parent = requireNotNull(item.parent) { "The server's root cannot be deleted" }
+        change(serverId, parent) { it.delete(item) }
+    }
+
+    /** After a failure too, nobody knows what the server did. Then the folder shows it (`B-19`). */
+    private suspend fun change(serverId: String, folder: RemotePath, block: suspend (MiniserveApi) -> Unit) {
+        val server = find(serverId)
+        val api = apiFor(server, findRoot(server))
+        try {
+            block(api)
+        } finally {
+            withContext(NonCancellable) { announceChange(RemoteRef(serverId, folder)) }
+        }
+    }
+
+    /**
+     * Asks for the sizes of [folders], each with everything in it, and emits every size as it arrives.
+     *
+     * The first request of a connection finds out whether the server calculates sizes. If it does not, there
+     * are no more requests until [startConnection] (`B-15`, `PROT-07`).
+     *
+     * @param sizeApiPath from [RemotePage.Folder.sizeApiPath]
+     */
+    fun resolveFolderSizes(
+        serverId: String,
+        sizeApiPath: String,
+        folders: List<RemotePath>,
+    ): Flow<Pair<RemotePath, String>> = channelFlow {
+        val first = folders.firstOrNull() ?: return@channelFlow
+        val server = find(serverId)
+        val api = apiFor(server, findRoot(server))
+        val support = sizeSupport.computeIfAbsent(serverId) { SizeSupport() }
+        val isFirstDone = support.probe.withLock {
+            if (support.isOn != null) return@withLock false
+            // Finishes even if the user moves on. Otherwise the next folder would have to ask again.
+            val size = withContext(NonCancellable) { api.folderSizeOrNull(sizeApiPath, first) }
+            support.isOn = size != null
+            if (size != null) send(first to size)
+            true
+        }
+        if (support.isOn != true) return@channelFlow
+
+        val slots = Semaphore(SIZE_REQUESTS)
+        for (folder in if (isFirstDone) folders.drop(1) else folders) {
+            launch { slots.withPermit { api.folderSizeOrNull(sizeApiPath, folder) }?.let { send(folder to it) } }
+        }
+    }
+
+    /** A size is never worth an error message. */
+    private suspend fun MiniserveApi.folderSizeOrNull(sizeApiPath: String, folder: RemotePath): String? = try {
+        folderSize(sizeApiPath, folder)
+    } catch (_: ServerException) {
+        null
     }
 
     /** Where the saved address of [server] is below its root, or null as long as nobody knows. */
@@ -130,6 +225,11 @@ class RemoteFiles(
 
     private suspend fun apiFor(server: ServerProfile, root: RemotePath) =
         MiniserveApi(clients, passwords.accessTo(server), root)
+
+    private companion object {
+        /** How many folder sizes are calculated at the same time. Each can read a whole disk. */
+        const val SIZE_REQUESTS = 4
+    }
 }
 
 /** @param address where the page was found */
@@ -148,6 +248,7 @@ private fun Listing.toFolder() = RemotePage.Folder(
     canCreateFolder = canCreateFolder,
     canDelete = canDelete,
     hasArchives = archiveFormats.isNotEmpty(),
+    sizeApiPath = sizeApiPath,
 )
 
 private fun ListingEntry.toRemoteEntry() = RemoteEntry(
@@ -157,4 +258,6 @@ private fun ListingEntry.toRemoteEntry() = RemoteEntry(
     modified = modifiedAgo ?: modified,
     isSymlink = isSymlink,
     symlinkTarget = symlinkTarget,
+    canDelete = canDelete,
+    link = link,
 )

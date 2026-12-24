@@ -136,6 +136,10 @@ private fun Screens(
     startServerId: String?,
     scrollToTop: Flow<Unit>,
 ) {
+    val openServer = { id: String ->
+        graph.files.startConnection(id)
+        navController.openServer(id)
+    }
     NavHost(navController, startDestination = ServersRoute) {
         composable<ServersRoute> {
             val viewModel = viewModel {
@@ -145,7 +149,7 @@ private fun Screens(
                     remover::belongingsOf, remover::remove,
                 )
             }
-            ServersScreen(viewModel, onOpen = navController::openServer)
+            ServersScreen(viewModel, onOpen = openServer)
         }
         composable<BrowseRoute> { entry ->
             val route = entry.toRoute<BrowseRoute>()
@@ -165,7 +169,7 @@ private fun Screens(
     // After a rotation or a restart by Android, the history already says what was open.
     var hasStarted by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!hasStarted && startServerId != null) navController.openServer(startServerId)
+        if (!hasStarted && startServerId != null) openServer(startServerId)
         hasStarted = true
     }
 }

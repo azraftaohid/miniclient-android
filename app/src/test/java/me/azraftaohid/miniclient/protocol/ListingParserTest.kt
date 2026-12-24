@@ -231,6 +231,16 @@ class ListingParserTest {
     }
 
     @Test
+    fun `links never contain a user name or password`() {
+        val rows = file("https://me:secret@files.example/a.txt", "a.txt") + file("ftp://me:se@cret@nas/b@c.txt", "b@c.txt") +
+            file("//me:secret@nas/d.txt", "d.txt") + file("/e@f.txt", "e@f.txt")
+        assertEquals(
+            listOf("https://files.example/a.txt", "ftp://nas/b@c.txt", "http://nas/d.txt", "http://nas:8080/e@f.txt"),
+            parse(page(rows = rows), "http://me:secret@nas:8080/").entries.map { it.link },
+        )
+    }
+
+    @Test
     fun `symlinks have a target`() {
         val rows = """<tr class="entry-type-directory"><td><p><a class="symlink" href="/ldir/">ldir/""" +
             """<span class="symlink-symbol"></span><a class="directory">/data/my  files/</a></a></p></td>""" +

@@ -30,6 +30,21 @@ import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.servers.VerifiedServer
 import me.azraftaohid.miniclient.storage.SettingsStore
 
+/** Something that the user is about to do in this folder. The error of the last attempt stays with it. */
+sealed interface FolderAction {
+    val isRunning: Boolean
+    val error: ServerError?
+
+    data class NewFolder(override val isRunning: Boolean = false, override val error: ServerError? = null) : FolderAction
+
+    /** Waits for the user to confirm it (`INV-12`). */
+    data class Delete(
+        val entry: RemoteEntry,
+        override val isRunning: Boolean = false,
+        override val error: ServerError? = null,
+    ) : FolderAction
+}
+
 data class BrowseFailure(val error: ServerError, val address: ServerAddress)
 
 /**
@@ -42,6 +57,8 @@ data class BrowseFailure(val error: ServerError, val address: ServerAddress)
  * @property sorting what the user chose, or null until it has been read
  * @property filter null while the filter bar is closed
  * @property question what the user has to decide before the folder can be loaded
+ * @property folderSizes by name, if the server calculates them (`R-7`)
+ * @property action null while no dialog for an action is open
  */
 data class BrowseState(
     val server: ServerProfile? = null,
@@ -56,6 +73,8 @@ data class BrowseState(
     val isRefreshing: Boolean = false,
     val failure: BrowseFailure? = null,
     val question: ConnectionResult? = null,
+    val folderSizes: Map<String, String> = emptyMap(),
+    val action: FolderAction? = null,
 ) {
     /** The items to show. An empty filter always means all of them (`PROT-06`). */
     fun visibleEntries(): List<RemoteEntry> {
@@ -87,6 +106,8 @@ class BrowseViewModel(
 
     /** The load or connection that is running. Only this one may change what is shown (`VIEW-06`). */
     private var work: Job? = null
+    private var sizing: Job? = null
+    private var acting: Job? = null
     private var isMarkedConnected = false
 
     init {
@@ -106,7 +127,7 @@ class BrowseViewModel(
         .distinctUntilChanged()
         .collect { server ->
             if (server == null) {
-                work?.cancel()
+                listOf(work, sizing, acting).forEach { it?.cancel() }
                 current.update { BrowseState(isClosed = true) }
             } else {
                 current.update { it.copy(server = server) }
@@ -153,6 +174,22 @@ class BrowseViewModel(
                 startPath = startPath,
                 failure = null,
             )
+        }
+        if (page is RemotePage.Folder) loadSizes(id, page)
+    }
+
+    private fun loadSizes(id: String, page: RemotePage.Folder) {
+        sizing?.cancel()
+        val api = page.sizeApiPath ?: return
+        val folders = page.entries.filter { it.isFolder }.map { page.path.child(it.name) }
+        sizing = viewModelScope.launch {
+            try {
+                files.resolveFolderSizes(id, api, folders).collect { (path, size) ->
+                    current.update { it.copy(folderSizes = it.folderSizes + (path.segments.last() to size)) }
+                }
+            } catch (_: ServerException) {
+                // The folder is usable without them.
+            }
         }
     }
 
@@ -240,6 +277,7 @@ class BrowseViewModel(
             is VerifiedServer -> {
                 currentCoroutineContext().ensureActive()
                 saver.save(id, result)
+                files.startConnection(id)
                 loadPage(id, current.value.sorting ?: Sorting())
             }
             is ConnectionResult.Failed ->
@@ -252,6 +290,55 @@ class BrowseViewModel(
                 finish { it.copy(failure = BrowseFailure(error, result.attempt.address), question = result) }
             }
             is ConnectionResult.ConfirmPublicHttp -> finish { it.copy(question = result) }
+        }
+    }
+
+    // Changing the folder
+
+    fun askForNewFolder() = current.update { it.copy(action = FolderAction.NewFolder()) }
+
+    fun createFolder(name: String) {
+        if (current.value.action !is FolderAction.NewFolder) return
+        act(FolderAction.NewFolder(isRunning = true), { FolderAction.NewFolder(error = it) }) { id, folder ->
+            files.createFolder(id, folder, name)
+        }
+    }
+
+    /** Deletes nothing yet. [confirmDelete] does (`INV-12`). */
+    fun askToDelete(entry: RemoteEntry) = current.update { it.copy(action = FolderAction.Delete(entry)) }
+
+    fun confirmDelete() {
+        val entry = (current.value.action as? FolderAction.Delete)?.entry ?: return
+        act(FolderAction.Delete(entry, isRunning = true), { FolderAction.Delete(entry, error = it) }) { id, folder ->
+            files.deleteEntry(id, folder.child(entry.name))
+        }
+    }
+
+    /** Closes the dialog. A change that is already running is stopped, if the server has not made it yet. */
+    fun dismissAction() {
+        acting?.cancel()
+        current.update { it.copy(action = null) }
+    }
+
+    /** The folder loads again through [RemoteFiles.changedFolders], not from here. */
+    private fun act(
+        running: FolderAction,
+        failed: (ServerError) -> FolderAction,
+        change: suspend (serverId: String, folder: RemotePath) -> Unit,
+    ) {
+        val id = serverId ?: return
+        val folder = (current.value.page as? RemotePage.Folder)?.path ?: return
+        if (current.value.action?.isRunning == true) return
+        current.update { it.copy(action = running) }
+        acting = viewModelScope.launch {
+            val error = try {
+                change(id, folder)
+                null
+            } catch (e: ServerException) {
+                e.error
+            }
+            ensureActive()
+            current.update { it.copy(action = error?.let(failed)) }
         }
     }
 
