@@ -114,4 +114,23 @@ class RemotePathTest {
         assertEquals(expected, expected.keys.associateWith { renamedUploadName(it, 1) })
         assertEquals("notes-12.md", renamedUploadName("notes.md", 12))
     }
+
+    @Test
+    fun `only names that miniserve gives are recognized as renamed uploads`() {
+        for (name in difficultNames + listOf("a.tar.gz", ".env.local", "Makefile", ".gitignore", "ends with dot.", "a-1.txt")) {
+            for (number in listOf(1, 2, 10, 123)) {
+                assertTrue(name, isRenamedUploadName(renamedUploadName(name, number), name))
+            }
+            assertFalse(name, isRenamedUploadName(name, name))
+        }
+        val others = listOf(
+            "report-final.txt", "report-1-2.txt", "report-1.txt.txt", "report-1.md", "report-1", "report-.txt", "report-0.txt",
+            "report-01.txt", "report-+1.txt", "report--1.txt", "report-1 .txt", "report-٣.txt", "report-99999999999.txt",
+            "report1.txt", "my report-1.txt", "Report-1.txt", "report-", "-1.txt", "",
+        )
+        for (other in others) assertFalse(other, isRenamedUploadName(other, "report.txt"))
+        assertFalse(isRenamedUploadName("Makefile-1.txt", "Makefile"))
+        assertFalse(isRenamedUploadName("-1.gitignore", ".gitignore"))
+        assertFalse(isRenamedUploadName("a-1.tar.gz", "a.tar.gz"))
+    }
 }

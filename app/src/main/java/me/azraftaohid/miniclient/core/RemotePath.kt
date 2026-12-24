@@ -67,10 +67,20 @@ data class RemoteRef(val serverId: String, val path: RemotePath)
  * It uses the first [number], counting from 1, whose name is free.
  */
 fun renamedUploadName(name: String, number: Int): String {
-    val dot = name.lastIndexOf('.')
-    // A dot at the start does not begin an extension.
-    return if (dot > 0) "${name.substring(0, dot)}-$number${name.substring(dot)}" else "$name-$number"
+    val dot = startOfExtension(name)
+    return "${name.substring(0, dot)}-$number${name.substring(dot)}"
 }
+
+/** Whether miniserve could have given the name [candidate] to an upload of [name], with any number (`B-25`). */
+fun isRenamedUploadName(candidate: String, name: String): Boolean {
+    val dot = startOfExtension(name)
+    val number = candidate.drop(dot + 1).dropLast(name.length - dot).toIntOrNull() ?: return false
+    // This also refuses other ways to write the same number, such as 01.
+    return number > 0 && candidate == renamedUploadName(name, number)
+}
+
+/** The position of the last dot, or the end of the name. A dot at the start does not begin an extension. */
+private fun startOfExtension(name: String): Int = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
 
 private const val HEX_DIGITS = "0123456789ABCDEF"
 

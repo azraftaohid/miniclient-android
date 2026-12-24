@@ -26,12 +26,14 @@ import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.core.TextDocument
 import me.azraftaohid.miniclient.core.TypedAddress
+import me.azraftaohid.miniclient.protocol.ChangeResult
 import me.azraftaohid.miniclient.protocol.FileContent
 import me.azraftaohid.miniclient.protocol.HttpClients
 import me.azraftaohid.miniclient.protocol.Listing
 import me.azraftaohid.miniclient.protocol.ListingEntry
 import me.azraftaohid.miniclient.protocol.MiniserveApi
 import me.azraftaohid.miniclient.protocol.ServerPage
+import me.azraftaohid.miniclient.protocol.UploadFile
 import me.azraftaohid.miniclient.protocol.readExternalImage
 import me.azraftaohid.miniclient.servers.PasswordStore
 import me.azraftaohid.miniclient.servers.ServerProfile
@@ -182,9 +184,17 @@ class RemoteFiles(
      *
      * @param file as in [fileInfo]
      */
-    suspend fun readImage(serverId: String, file: RemotePath): ByteArray {
+    suspend fun readImage(serverId: String, file: RemotePath): ByteArray = readBytes(serverId, file, Limits.LOAD_IMAGE)
+
+    /**
+     * Reads a file into memory, exactly as it is stored. Fails with [ServerError.TooLarge] as soon as there are
+     * more than [limitBytes] (`INV-27`).
+     *
+     * @param file as in [fileInfo]
+     */
+    suspend fun readBytes(serverId: String, file: RemotePath, limitBytes: Long): ByteArray {
         val server = find(serverId)
-        return apiFor(server, findRootOf(file, server)).readFile(file, Limits.LOAD_IMAGE).bytes
+        return apiFor(server, findRootOf(file, server)).readFile(file, limitBytes).bytes
     }
 
     /**
@@ -302,6 +312,21 @@ class RemoteFiles(
     suspend fun deleteEntry(serverId: String, item: RemotePath) {
         val parent = requireNotNull(item.parent) { "The server's root cannot be deleted" }
         change(serverId, parent) { it.delete(item) }
+    }
+
+    /**
+     * Uploads [content] under the name of [file]. If this succeeds, the server has stored it, but perhaps under
+     * another name (`B-6`). If it fails, the server may have stored it too, except after [ServerError.NameTaken].
+     * Read the file to find out.
+     *
+     * If the file exists, the user must have agreed to replace the version that is there.
+     */
+    suspend fun uploadText(serverId: String, file: RemotePath, content: ByteArray) {
+        val parent = requireNotNull(file.parent) { "The server's root is not a file" }
+        change(serverId, parent) { api ->
+            val result = api.upload(parent, UploadFile.of(file.segments.last(), content))
+            if (result == ChangeResult.UNCONFIRMED) throw ServerException(ServerError.NotConfirmed)
+        }
     }
 
     /** After a failure too, nobody knows what the server did. Then the folder shows it (`B-19`). */

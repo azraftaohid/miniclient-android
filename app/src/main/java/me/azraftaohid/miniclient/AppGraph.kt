@@ -1,6 +1,11 @@
 package me.azraftaohid.miniclient
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import me.azraftaohid.miniclient.editing.DocumentSaver
+import me.azraftaohid.miniclient.editing.DraftStore
 import me.azraftaohid.miniclient.files.PreviewFolder
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.protocol.HttpClients
@@ -19,7 +24,12 @@ class AppGraph(context: Context) {
     val connector = ServerConnector(httpClients)
     private val previewRoot = context.cacheDir.resolve(MiniClientApp.PREVIEW_FOLDER)
     val previews = PreviewFolder(previewRoot)
-    val serverRemover = ServerRemover(servers, passwords, settings, httpClients, previewRoot)
+    val drafts = DraftStore(context.noBackupFilesDir)
+    val serverRemover = ServerRemover(servers, passwords, settings, httpClients, drafts, previewRoot)
     val serverSaver = ServerSaver(servers, passwords, serverRemover::forgetClient)
     val files = RemoteFiles(servers, passwords, httpClients)
+
+    /** Never cancelled, so that a save goes on when its screen is closed (`EDIT-08`). */
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val documentSaver = DocumentSaver(drafts, files, work)
 }

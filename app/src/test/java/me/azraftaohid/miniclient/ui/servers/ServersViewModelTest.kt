@@ -14,6 +14,7 @@ import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.ServerRemover
 import me.azraftaohid.miniclient.core.Scheme
 import me.azraftaohid.miniclient.core.ServerError
+import me.azraftaohid.miniclient.editing.DraftStore
 import me.azraftaohid.miniclient.protocol.ApprovedCertificate
 import me.azraftaohid.miniclient.protocol.HttpClients
 import me.azraftaohid.miniclient.protocol.address
@@ -81,7 +82,9 @@ class ServersViewModelTest {
         passwords = PasswordStore(folder.root, SecretBox { key }, scope)
         val clients = HttpClients(trusting(authority))
         val settings = SettingsStore(folder.root, folder.root, scope)
-        val remover = ServerRemover(servers, passwords, settings, clients, folder.root.resolve("preview"))
+        val remover = ServerRemover(
+            servers, passwords, settings, clients, DraftStore(folder.root), folder.root.resolve("preview"),
+        )
         viewModel = ServersViewModel(
             servers, passwords, ServerConnector(clients) { listOf(ip) },
             ServerSaver(servers, passwords, remover::forgetClient), { ServerBelongings(drafts = 1, transfers = 2) }, remover::remove,
