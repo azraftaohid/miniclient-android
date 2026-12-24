@@ -26,6 +26,7 @@ import me.azraftaohid.miniclient.core.ServerError
  * Says what went wrong with the server at [address], and offers what helps.
  *
  * @param onUpdate saves the server with its new HTTPS address. Offered only if the server has moved there.
+ * @param onRetry null if the screen has another way to try again
  */
 @Composable
 fun ServerErrorCard(
@@ -33,6 +34,7 @@ fun ServerErrorCard(
     address: ServerAddress,
     onUpdate: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
 ) {
     val openInBrowser = rememberBrowser()
     Surface(
@@ -45,6 +47,7 @@ fun ServerErrorCard(
             error.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (error is ServerError.NowUsesHttps) TextButton(onUpdate) { Text("Update") }
+                if (onRetry != null) TextButton(onRetry) { Text("Try again") }
                 error.browserUrl(address)?.let { url ->
                     TextButton(onClick = { openInBrowser(url) }) { Text("Open in browser") }
                 }

@@ -39,6 +39,8 @@ import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.storage.StartupBehavior
 import me.azraftaohid.miniclient.storage.ThemeMode
 import me.azraftaohid.miniclient.ui.common.TabScreen
+import me.azraftaohid.miniclient.ui.common.label
+import me.azraftaohid.miniclient.ui.common.labelFor
 import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
 
 @Composable
@@ -236,19 +238,3 @@ private val ThemeMode.label: String
         ThemeMode.LIGHT -> "Squirrel Light"
         ThemeMode.DARK -> "Ayu Dark"
     }
-
-private val SortField.label: String
-    get() = when (this) {
-        SortField.NAME -> "Name"
-        SortField.SIZE -> "Size"
-        SortField.DATE -> "Date"
-    }
-
-private fun SortDirection.labelFor(field: SortField): String {
-    val isAscending = this == SortDirection.ASC
-    return when (field) {
-        SortField.NAME -> if (isAscending) "A to Z" else "Z to A"
-        SortField.SIZE -> if (isAscending) "Smallest first" else "Largest first"
-        SortField.DATE -> if (isAscending) "Oldest first" else "Newest first"
-    }
-}

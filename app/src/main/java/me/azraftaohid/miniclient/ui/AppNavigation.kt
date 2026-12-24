@@ -24,13 +24,19 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -39,8 +45,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.Serializable
 import me.azraftaohid.miniclient.AppGraph
+import me.azraftaohid.miniclient.core.RemotePath
+import me.azraftaohid.miniclient.ui.browse.BrowseNavigation
 import me.azraftaohid.miniclient.ui.browse.BrowseScreen
 import me.azraftaohid.miniclient.ui.browse.BrowseViewModel
 import me.azraftaohid.miniclient.ui.servers.ServersScreen
@@ -56,9 +66,19 @@ sealed interface Route
 @Serializable
 data object ServersRoute : Route
 
-/** @property serverId the open server, or null if there is none */
+/**
+ * One folder of a server. Every folder that is opened gets its own entry in the history (`M-8`).
+ *
+ * @property serverId the open server, or null if there is none
+ * @property folder the encoded path below the server's root, with a slash at the start. Null stands for the
+ *   saved address, because its path below the root is not known before the server has answered.
+ */
 @Serializable
-data class BrowseRoute(val serverId: String? = null) : Route
+data class BrowseRoute(val serverId: String? = null, val folder: String? = null) : Route {
+    constructor(serverId: String, path: RemotePath) : this(serverId, "/" + path.encode())
+
+    val path: RemotePath? get() = folder?.let(RemotePath::decodeOrNull)
+}
 
 @Serializable
 data object TransfersRoute : Route
@@ -76,52 +96,77 @@ private enum class Tab(val label: String, val icon: ImageVector, val route: Rout
 /** The whole app. Everything below it gets what it needs from [graph] through this file. */
 @Composable
 fun MiniClientUi(graph: AppGraph) {
-    val app = viewModel { AppViewModel(graph.settings) }
-    val theme by app.theme.collectAsStateWithLifecycle()
-    // Waiting for the setting avoids a flash in the wrong colors.
-    theme?.let { MiniClientTheme(it) { AppNavigation(graph) } }
+    val app = viewModel { AppViewModel(graph.settings, graph.servers) }
+    val state by app.state.collectAsStateWithLifecycle()
+    // Waiting for the settings avoids a flash in the wrong colors.
+    state?.let { MiniClientTheme(it.theme) { AppNavigation(graph, it.startServerId) } }
 }
 
 @Composable
-private fun AppNavigation(graph: AppGraph) {
+private fun AppNavigation(graph: AppGraph, startServerId: String?) {
     val navController = rememberNavController()
     val entry by navController.currentBackStackEntryAsState()
     val selected = Tab.entries.find { entry?.destination?.hasRoute(it.route::class) == true }
+    val scrollToTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val select = { tab: Tab ->
+        if (tab == Tab.BROWSE && selected == Tab.BROWSE) navController.returnToTop(scrollToTop) else navController.open(tab)
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         Scaffold(
             // The keyboard only covers the content, not the bar.
             contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
-            bottomBar = { if (!useRail) TabBar(selected, navController::open) },
+            bottomBar = { if (!useRail) TabBar(selected, select) },
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                if (useRail) TabRail(selected, navController::open)
-                Box(Modifier.weight(1f).fillMaxSize().imePadding()) { Screens(navController, graph) }
+                if (useRail) TabRail(selected, select)
+                Box(Modifier.weight(1f).fillMaxSize().imePadding()) {
+                    Screens(navController, graph, startServerId, scrollToTop)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Screens(navController: NavHostController, graph: AppGraph) {
+private fun Screens(
+    navController: NavHostController,
+    graph: AppGraph,
+    startServerId: String?,
+    scrollToTop: Flow<Unit>,
+) {
     NavHost(navController, startDestination = ServersRoute) {
         composable<ServersRoute> {
             val viewModel = viewModel {
                 val remover = graph.serverRemover
                 ServersViewModel(
-                    graph.servers, graph.passwords, graph.connector,
-                    remover::forgetClient, remover::belongingsOf, remover::remove,
+                    graph.servers, graph.passwords, graph.connector, graph.serverSaver,
+                    remover::belongingsOf, remover::remove,
                 )
             }
             ServersScreen(viewModel, onOpen = navController::openServer)
         }
         composable<BrowseRoute> { entry ->
-            val serverId = entry.toRoute<BrowseRoute>().serverId
-            BrowseScreen(viewModel { BrowseViewModel(serverId, graph.servers, graph.passwords, graph.connector) })
+            val route = entry.toRoute<BrowseRoute>()
+            val viewModel = viewModel {
+                BrowseViewModel(
+                    route.serverId, route.path, graph.files, graph.servers, graph.passwords, graph.settings,
+                    graph.connector, graph.serverSaver,
+                )
+            }
+            val navigation = remember(navController, entry) { navController.browseFrom(entry, route) }
+            BrowseScreen(viewModel, navigation, scrollToTop)
         }
         composable<TransfersRoute> { TransfersScreen() }
         composable<SettingsRoute> { SettingsScreen(viewModel { SettingsViewModel(graph.settings, graph.servers) }) }
+    }
+
+    // After a rotation or a restart by Android, the history already says what was open.
+    var hasStarted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!hasStarted && startServerId != null) navController.openServer(startServerId)
+        hasStarted = true
     }
 }
 
@@ -143,6 +188,30 @@ private fun NavHostController.openServer(id: String) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
     }
+}
+
+private fun NavHostController.browseFrom(entry: NavBackStackEntry, route: BrowseRoute): BrowseNavigation {
+    val serverId = route.serverId.orEmpty()
+    // A second tap during the animation would otherwise open the folder twice.
+    fun ifCurrent(action: () -> Unit) = if (currentBackStackEntry?.id == entry.id) action() else Unit
+    return BrowseNavigation(
+        openFolder = { path -> ifCurrent { navigate(BrowseRoute(serverId, path)) } },
+        openAncestor = { path, startPath ->
+            ifCurrent {
+                // Its entry still has the scroll position (`N-3`). There is none if the saved address is further down.
+                val isBack = popBackStack(BrowseRoute(serverId, path), inclusive = false) ||
+                    path == startPath && popBackStack(BrowseRoute(serverId), inclusive = false)
+                if (!isBack) navigate(BrowseRoute(serverId, path))
+            }
+        },
+    )
+}
+
+/** Tapping the Browse tab again goes to where the server opened. Already there, it only scrolls (`VIEW-06`). */
+private fun NavHostController.returnToTop(scrollToTop: MutableSharedFlow<Unit>) {
+    val route = currentBackStackEntry?.toRoute<BrowseRoute>() ?: return
+    val isAtTop = route.folder == null || route.path?.isRoot == true
+    if (isAtTop) scrollToTop.tryEmit(Unit) else popBackStack(BrowseRoute(route.serverId), inclusive = false)
 }
 
 @Composable

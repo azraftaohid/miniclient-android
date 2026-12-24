@@ -1,39 +1,201 @@
 package me.azraftaohid.miniclient.ui.browse
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import me.azraftaohid.miniclient.servers.ConnectionResult
-import me.azraftaohid.miniclient.servers.ServerContent
-import me.azraftaohid.miniclient.servers.VerifiedServer
+import kotlinx.coroutines.flow.Flow
+import me.azraftaohid.miniclient.core.RemotePath
+import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.ui.common.EmptyState
-import me.azraftaohid.miniclient.ui.common.TabScreen
+import me.azraftaohid.miniclient.ui.common.ServerErrorCard
+import me.azraftaohid.miniclient.ui.servers.ConnectionQuestion
 
-/** A placeholder until S-10. It only says which server is open, and what was found there. */
+/**
+ * What the folder screen can open. S-12 adds files.
+ *
+ * @property openFolder shows a folder below the current one
+ * @property openAncestor returns to a folder above. `startPath` is where the server's saved address is.
+ */
+class BrowseNavigation(
+    val openFolder: (RemotePath) -> Unit,
+    val openAncestor: (path: RemotePath, startPath: RemotePath?) -> Unit,
+)
+
+/** @param scrollToTop emits when the user taps the Browse tab while this folder is open */
 @Composable
-fun BrowseScreen(viewModel: BrowseViewModel, modifier: Modifier = Modifier) {
+fun BrowseScreen(
+    viewModel: BrowseViewModel,
+    navigation: BrowseNavigation,
+    scrollToTop: Flow<Unit>,
+    modifier: Modifier = Modifier,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    TabScreen("Browse", modifier) { padding ->
-        val current = state ?: return@TabScreen
-        val server = current.server
-        if (server == null) {
+    val listState = rememberLazyListState()
+    val openAncestor = { path: RemotePath -> navigation.openAncestor(path, state.startPath) }
+
+    LaunchedEffect(scrollToTop) { scrollToTop.collect { listState.animateScrollToItem(0) } }
+    StartAtTopOfNewOrder(state, listState)
+    BackHandler(enabled = state.filter != null) { viewModel.toggleFilter() }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = { BrowseTopBar(state, viewModel, openAncestor) },
+    ) { padding ->
+        if (state.isClosed) {
             EmptyState("No server open", "Choose one in the Servers tab.", Modifier.padding(padding))
         } else {
-            EmptyState(server.name, current.result.describe(), Modifier.padding(padding))
+            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+                    state.path?.let { Breadcrumbs(it, openAncestor) }
+                    state.filter?.let {
+                        FilterBar(it, viewModel::setFilter, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    }
+                    Content(state, viewModel, listState, navigation)
+                }
+            }
+        }
+    }
+    state.question?.let {
+        ConnectionQuestion(it, viewModel::accept, viewModel::enterPassword, viewModel::dismissQuestion)
+    }
+}
+
+/** The list would otherwise stay at the same item, wherever that is after sorting or filtering. */
+@Composable
+private fun StartAtTopOfNewOrder(state: BrowseState, listState: LazyListState) {
+    if (state.page == null) return
+    val order = "${state.pageSorting?.field} ${state.pageSorting?.direction} ${state.sorting?.foldersFirst} " +
+        state.filter.orEmpty().trim()
+    // Saved, so that returning to the folder does not count as a new order.
+    var lastOrder by rememberSaveable { mutableStateOf(order) }
+    LaunchedEffect(order) {
+        if (order != lastOrder) listState.requestScrollToItem(0)
+        lastOrder = order
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Content(
+    state: BrowseState,
+    viewModel: BrowseViewModel,
+    listState: LazyListState,
+    navigation: BrowseNavigation,
+) {
+    PullToRefreshBox(state.isRefreshing, viewModel::refresh, Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            state.failure?.let {
+                ServerErrorCard(
+                    it.error, it.address, viewModel::updateToHttps,
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp), onRetry = viewModel::refresh,
+                )
+            }
+            when (val page = state.page) {
+                // The list is left out until there is something to show, because an empty one forgets its position.
+                null -> Scrollable {}
+                is RemotePage.Folder -> FolderList(state, page, listState, navigation)
+                is RemotePage.SingleFile -> Scrollable { SingleFileCard(page) }
+                is RemotePage.Website -> Scrollable { WebsiteCard(page, onDownload = null) }
+            }
+        }
+        if (state.isLoading && !state.isRefreshing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().testTag("browse_loading"))
         }
     }
 }
 
-private fun ConnectionResult?.describe(): String = when (this) {
-    null -> "Connecting…"
-    is VerifiedServer -> when (val content = content) {
-        is ServerContent.Folder -> "Connected. Found a folder: ${content.title}"
-        is ServerContent.SingleFile -> "Connected. Found a single file: ${content.name ?: "without a name"}"
-        ServerContent.Website -> "Connected. Found a website."
+/** Pulling to refresh works only on something that scrolls. */
+@Composable
+private fun Scrollable(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { content() }
+}
+
+@Composable
+private fun FolderList(
+    state: BrowseState,
+    folder: RemotePage.Folder,
+    listState: LazyListState,
+    navigation: BrowseNavigation,
+) {
+    val entries = remember(folder, state.filter, state.sorting) { state.visibleEntries() }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().testTag("browse_list"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val permissions = folder.permissions()
+        if (permissions.isNotEmpty()) item(contentType = "permissions") { Permissions(permissions) }
+        items(entries, key = { it.name }, contentType = { "entry" }) { entry ->
+            val open = { navigation.openFolder(folder.path.child(entry.name)) }
+            EntryRow(entry, onClick = open.takeIf { entry.isFolder })
+        }
+        if (entries.isEmpty()) {
+            item(contentType = "empty") {
+                Text(
+                    if (folder.entries.isEmpty()) "This folder is empty." else "Nothing here matches \"${state.filter}\".",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(20.dp).testTag("browse_empty"),
+                )
+            }
+        }
     }
-    is ConnectionResult.Failed -> error.message
-    is ConnectionResult.ApproveCertificate, is ConnectionResult.ConfirmPublicHttp, is ConnectionResult.EnterPassword ->
-        "The server has a question. Open it from the Servers tab."
+}
+
+/** What the server allows in this folder. */
+private fun RemotePage.Folder.permissions(): List<String> = listOfNotNull(
+    "Upload".takeIf { canUpload },
+    "New folder".takeIf { canCreateFolder },
+    "Delete".takeIf { canDelete },
+    "Archives".takeIf { hasArchives },
+)
+
+@Composable
+private fun Permissions(labels: List<String>) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        labels.forEach { label ->
+            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.extraSmall) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+    }
 }

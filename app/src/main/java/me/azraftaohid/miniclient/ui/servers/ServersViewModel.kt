@@ -4,14 +4,12 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.TypedAddress
@@ -21,8 +19,10 @@ import me.azraftaohid.miniclient.servers.PasswordStore
 import me.azraftaohid.miniclient.servers.ServerBelongings
 import me.azraftaohid.miniclient.servers.ServerConnector
 import me.azraftaohid.miniclient.servers.ServerProfile
+import me.azraftaohid.miniclient.servers.ServerSaver
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.servers.VerifiedServer
+import me.azraftaohid.miniclient.servers.displayName
 
 /**
  * What the user has entered for a new server, or for the saved one with [serverId].
@@ -77,7 +77,6 @@ data class ServersState(
  * The saved servers, and the steps to connect to one. Nothing is saved or opened before an address has
  * passed every check (`VIEW-07`).
  *
- * @param forgetClient called before the address, password or certificate of a server changes
  * @param belongingsOf finds what is deleted together with a server
  * @param removeServer deletes a server and everything that is stored for it
  */
@@ -85,7 +84,7 @@ class ServersViewModel(
     private val servers: ServerStore,
     private val passwords: PasswordStore,
     private val connector: ServerConnector,
-    private val forgetClient: suspend (ServerProfile) -> Unit,
+    private val saver: ServerSaver,
     private val belongingsOf: suspend (String) -> ServerBelongings,
     private val removeServer: suspend (String) -> Unit,
 ) : ViewModel() {
@@ -164,7 +163,7 @@ class ServersViewModel(
             // Without a scheme, the address has to be found out again (`A-3`).
             if (saved != null && typed.scheme != null && typed.withScheme(typed.scheme) == saved.address) {
                 if (form.user == saved.user && password == passwords.find(saved.id).orEmpty()) {
-                    servers.save(saved.copy(name = nameFor(source, saved)))
+                    servers.save(saved.copy(name = form.name.trim().ifEmpty { saved.address.displayName }))
                     current.update { it.copy(form = null) }
                     return@connect null
                 }
@@ -242,7 +241,7 @@ class ServersViewModel(
         current.update { it.copy(connecting = from, failure = null) }
         connection = viewModelScope.launch {
             val result = check()
-            val connectedId = if (result is VerifiedServer) save(from, result) else null
+            val connectedId = if (result is VerifiedServer) saver.save(from.serverId, result, from.newName) else null
             // Cancelling must not be undone by a late result.
             ensureActive()
             current.update { state ->
@@ -280,39 +279,6 @@ class ServersViewModel(
 
     fun onServerOpened() = current.update { it.copy(connectedId = null) }
 
-    /**
-     * Saves a server that passed every check. It always finishes, because a half-saved server could send its
-     * password to the wrong address.
-     *
-     * @return the server's ID, or null if it was deleted in the meantime
-     */
-    private suspend fun save(from: ConnectionSource, verified: VerifiedServer): String? = withContext(NonCancellable) {
-        val now = System.currentTimeMillis()
-        val old = from.serverId?.let { servers.find(it) ?: return@withContext null }
-        val server = ServerProfile(
-            id = old?.id ?: ServerProfile.newId(),
-            name = old?.name.orEmpty(),
-            address = verified.address,
-            user = verified.user,
-            approvedCertificate = verified.approvedCertificate,
-            createdAt = old?.createdAt ?: now,
-            lastConnectedAt = now,
-        ).let { it.copy(name = nameFor(from, it)) }
-        val hasNewPassword = verified.password != old?.let { passwords.find(it.id) }.orEmpty()
-        if (old != null) {
-            forgetClient(old)
-            // First, so that no address is ever saved together with the password of another one.
-            if (hasNewPassword) passwords.delete(old.id)
-        }
-        servers.save(server)
-        if (hasNewPassword && verified.password.isNotEmpty()) passwords.save(server.id, verified.password)
-        server.id
-    }
-
-    /** A server without a name is called by its address. */
-    private fun nameFor(from: ConnectionSource, server: ServerProfile): String =
-        (from.newName ?: server.name).ifEmpty { server.address.displayName }
-
     // Deleting
 
     fun askToDelete(id: String) {
@@ -343,6 +309,3 @@ class ServersViewModel(
         }
     }
 }
-
-/** What a server without a name is called. */
-private val ServerAddress.displayName: String get() = url.substringAfter("://").removeSuffix("/")

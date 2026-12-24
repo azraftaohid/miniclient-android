@@ -28,6 +28,7 @@ import me.azraftaohid.miniclient.servers.PlainHttpServer
 import me.azraftaohid.miniclient.servers.ServerBelongings
 import me.azraftaohid.miniclient.servers.ServerConnector
 import me.azraftaohid.miniclient.servers.ServerProfile
+import me.azraftaohid.miniclient.servers.ServerSaver
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.servers.folderHtml
 import me.azraftaohid.miniclient.servers.folderPage
@@ -83,7 +84,7 @@ class ServersViewModelTest {
         val remover = ServerRemover(servers, passwords, settings, clients, folder.root.resolve("preview"))
         viewModel = ServersViewModel(
             servers, passwords, ServerConnector(clients) { listOf(ip) },
-            remover::forgetClient, { ServerBelongings(drafts = 1, transfers = 2) }, remover::remove,
+            ServerSaver(servers, passwords, remover::forgetClient), { ServerBelongings(drafts = 1, transfers = 2) }, remover::remove,
         )
     }
 
@@ -220,7 +221,7 @@ class ServersViewModelTest {
     @Test
     fun `a name that does not resolve is reported for HTTP too`() {
         val connector = ServerConnector(HttpClients(trusting(authority))) { emptyList() }
-        viewModel = ServersViewModel(servers, passwords, connector, {}, { ServerBelongings(0, 0) }, {})
+        viewModel = ServersViewModel(servers, passwords, connector, ServerSaver(servers, passwords) {}, { ServerBelongings(0, 0) }, {})
         submit("http://nas.invalid")
         assertEquals(ServerError.UnknownHost("nas.invalid"), awaitFailure())
     }

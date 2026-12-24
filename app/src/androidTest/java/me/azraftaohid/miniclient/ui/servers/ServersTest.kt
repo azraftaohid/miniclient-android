@@ -85,7 +85,7 @@ class ServersTest {
     private fun waitForOpened(name: String) {
         waitFor(hasTestTag("nav_browse") and isSelected())
         waitFor(hasText(name))
-        waitFor(hasText("Connected. Found a folder: Shared"))
+        waitFor(hasTestTag("browse_empty"))
     }
 
     private fun addServer(name: String) {
