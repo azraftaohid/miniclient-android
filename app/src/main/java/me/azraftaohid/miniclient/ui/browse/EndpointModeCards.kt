@@ -40,9 +40,13 @@ internal fun WebsiteCard(website: RemotePage.Website, onDownload: (() -> Unit)?)
     }
 }
 
-/** The server shares only this file, or its address leads to it (`PROT-04`). */
+/**
+ * The server shares only this file, or its address leads to it (`PROT-04`).
+ *
+ * @param onDownload null until the app can download files (S-21)
+ */
 @Composable
-internal fun SingleFileCard(file: RemotePage.SingleFile) {
+internal fun SingleFileCard(file: RemotePage.SingleFile, onPreview: () -> Unit, onDownload: (() -> Unit)?) {
     ModeCard("Single file", "single_file_card") {
         Text(file.name, style = MaterialTheme.typography.titleSmall)
         Text(
@@ -56,6 +60,10 @@ internal fun SingleFileCard(file: RemotePage.SingleFile) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onPreview, Modifier.testTag("single_file_preview")) { Text("Preview") }
+            OutlinedButton(onClick = { onDownload?.invoke() }, enabled = onDownload != null) { Text("Download") }
+        }
     }
 }
 

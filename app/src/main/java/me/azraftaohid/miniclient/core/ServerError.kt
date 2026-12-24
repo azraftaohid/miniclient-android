@@ -135,6 +135,10 @@ sealed interface ServerError {
         override val message get() = "The name \"$name\" cannot be used on this server."
     }
 
+    data object CannotStore : ServerError {
+        override val message get() = "The file cannot be stored on this phone. There may not be enough free space."
+    }
+
     data object UnreadableUpload : ServerError {
         override val message get() = "The file on this phone cannot be read. It may have been changed or deleted."
     }

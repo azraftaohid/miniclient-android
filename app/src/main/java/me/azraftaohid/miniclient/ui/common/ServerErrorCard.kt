@@ -71,18 +71,21 @@ private val ServerError.hint: String?
 /** The page that a browser can show instead, or null if that would not help. */
 internal fun ServerError.browserUrl(address: ServerAddress): String? = when (this) {
     // The server chose this address, so it can be anything, such as a link that opens another app.
-    is ServerError.RedirectsElsewhere -> location.takeIf { Regex("^https?://", RegexOption.IGNORE_CASE) in it }
+    is ServerError.RedirectsElsewhere -> location.takeIf { webAddress in it }
     ServerError.NotMiniserve -> address.url
     else -> null
 }
 
-/** Opens a web page outside the app. */
+private val webAddress = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+/** Opens a web page outside the app. Links can come from a server, so all other kinds are refused (`SEC-04`). */
 @Composable
 fun rememberBrowser(): (String) -> Unit {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     return { url ->
         try {
+            require(webAddress in url)
             uriHandler.openUri(url)
         } catch (_: IllegalArgumentException) {
             Toast.makeText(context, "No app can open this page.", Toast.LENGTH_SHORT).show()

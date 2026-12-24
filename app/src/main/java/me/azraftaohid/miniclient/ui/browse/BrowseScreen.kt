@@ -41,9 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
-import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.RemotePath
-import me.azraftaohid.miniclient.core.ViewerKind
 import me.azraftaohid.miniclient.files.RemoteEntry
 import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.ui.common.EmptyState
@@ -150,7 +148,11 @@ private fun Content(
                 // The list is left out until there is something to show, because an empty one forgets its position.
                 null -> Scrollable {}
                 is RemotePage.Folder -> FolderList(state, page, listState, navigation, viewModel::askToDelete)
-                is RemotePage.SingleFile -> Scrollable { SingleFileCard(page) }
+                is RemotePage.SingleFile -> Scrollable {
+                    // The root stands for the saved address, if that leads to a file.
+                    val open = { navigation.openFile(state.path ?: RemotePath.ROOT) }
+                    SingleFileCard(page, onPreview = open, onDownload = null)
+                }
                 is RemotePage.Website -> Scrollable { WebsiteCard(page, onDownload = null) }
             }
         }
@@ -193,12 +195,7 @@ private fun FolderList(
             EntryRow(
                 entry,
                 size = if (entry.isFolder) state.folderSizes[entry.name] else entry.size,
-                onClick = when {
-                    entry.isFolder -> ({ navigation.openFolder(path) })
-                    // S-13 adds the other types.
-                    FileTypes.viewerKind(entry.name) in textKinds -> ({ navigation.openFile(path) })
-                    else -> null
-                },
+                onClick = { if (entry.isFolder) navigation.openFolder(path) else navigation.openFile(path) },
                 onCopyLink = { copy("Link", entry.link) },
                 onDelete = { onDelete(entry) }.takeIf { entry.canDelete },
             )
@@ -215,8 +212,6 @@ private fun FolderList(
         }
     }
 }
-
-private val textKinds = setOf(ViewerKind.TEXT, ViewerKind.MARKDOWN)
 
 /** What the server allows in this folder. */
 private fun RemotePage.Folder.permissions(): List<String> = listOfNotNull(

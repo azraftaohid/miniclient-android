@@ -1,6 +1,7 @@
 package me.azraftaohid.miniclient.protocol
 
 import java.io.IOException
+import java.io.OutputStream
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
@@ -114,6 +115,20 @@ class MiniserveApi(
         return send(fileRequest(url).build()) { response ->
             response.throwIfNotFile(url)
             FileContent(response.fileInfo(), response.body.readAtMost(limitBytes))
+        }
+    }
+
+    /**
+     * Writes a whole file to [target], which is not closed. Fails with [ServerError.TooLarge] as soon as the file
+     * exceeds [limitBytes], and with [ServerError.CannotStore] if writing fails.
+     *
+     * @param onProgress receives the number of bytes written so far, on a background thread
+     */
+    suspend fun copyFile(file: RemotePath, target: OutputStream, limitBytes: Long, onProgress: (Long) -> Unit = {}) {
+        val url = urlOf(root.segments + file.segments)
+        send(fileRequest(url).build()) { response ->
+            response.throwIfNotFile(url)
+            response.body.copyAtMost(limitBytes, target, onProgress)
         }
     }
 
@@ -292,7 +307,7 @@ class MiniserveApi(
         fun Response.fileInfo() = FileInfo(
             name = fileNameFrom(header("Content-Disposition").orEmpty()),
             contentType = header("Content-Type"),
-            size = header("Content-Length")?.toLongOrNull(),
+            size = header("Content-Length")?.toLongOrNull()?.takeIf { it >= 0 },
             etag = header("ETag"),
         )
 
@@ -314,6 +329,26 @@ internal fun ResponseBody.readAtMost(limitBytes: Long): ByteArray {
     if (length >= 0) return ByteArray(length.toInt()).also(source::readFully)
     if (source.request(limitBytes + 1)) throw ServerException(ServerError.TooLarge(limitBytes))
     return source.readByteArray()
+}
+
+/** Copies the whole body, but never more than [limitBytes]. */
+internal fun ResponseBody.copyAtMost(limitBytes: Long, target: OutputStream, onProgress: (Long) -> Unit) {
+    if (contentLength() > limitBytes) throw ServerException(ServerError.TooLarge(limitBytes))
+    val source = source()
+    val buffer = ByteArray(64 * 1024)
+    var copied = 0L
+    while (true) {
+        val count = source.read(buffer)
+        if (count < 0) return
+        copied += count
+        if (copied > limitBytes) throw ServerException(ServerError.TooLarge(limitBytes))
+        try {
+            target.write(buffer, 0, count)
+        } catch (e: IOException) {
+            throw ServerException(ServerError.CannotStore, e)
+        }
+        onProgress(copied)
+    }
 }
 
 private val dispositionParameter = Regex(""";\s*([^\s=;"]+)\s*=\s*("(?:\\.|[^"\\])*"|[^;]*)""")

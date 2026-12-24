@@ -1,24 +1,36 @@
 package me.azraftaohid.miniclient.ui.viewer
 
+import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.azraftaohid.miniclient.core.FileTypes
+import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
+import me.azraftaohid.miniclient.core.ViewerKind
+import me.azraftaohid.miniclient.files.PreviewFolder
+import me.azraftaohid.miniclient.files.RemoteFileInfo
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.storage.SettingsStore
+
+internal sealed interface ViewerContent
 
 /**
  * @property tokens what to color, in order. Empty until they are found, and for long texts.
@@ -29,7 +41,34 @@ internal class TextContent(
     val language: String,
     val isEditable: Boolean,
     val tokens: List<Token> = emptyList(),
-)
+) : ViewerContent
+
+internal class ImageContent(val image: Bitmap) : ViewerContent
+
+internal class PdfContent(val pages: PdfPages) : ViewerContent
+
+/**
+ * A file that is not shown, because of its type or for another [reason].
+ *
+ * @property size in bytes, or null if unknown
+ * @property offer what the user can still do, or null for nothing
+ */
+internal data class OtherContent(
+    val mimeType: String,
+    val size: Long?,
+    val reason: String? = null,
+    val offer: PreviewOffer? = null,
+) : ViewerContent
+
+internal enum class PreviewOffer {
+    PREVIEW,
+
+    /** The PDF is larger than [Limits.PDF_WITHOUT_ASKING]. */
+    PREVIEW_LARGE_PDF,
+}
+
+/** @property total in bytes, or null if unknown */
+internal data class PreviewProgress(val received: Long, val total: Long?)
 
 /**
  * The find bar.
@@ -45,48 +84,59 @@ internal class FindState(
     val jumps: Int = 0,
 )
 
-/** The link that the user wants to share. */
-internal sealed interface Sharing {
-    data object Searching : Sharing
-    data class Ready(val link: String) : Sharing
-    data class Failed(val error: ServerError) : Sharing
+/** Where the file's link goes. */
+internal enum class LinkTarget { SHARE, BROWSER }
+
+/** The user has asked for the file's link. It is still being looked up if there is neither a [link] nor an [error]. */
+internal data class LinkRequest(val target: LinkTarget, val link: String? = null, val error: ServerError? = null) {
+    val isRunning: Boolean get() = link == null && error == null
 }
 
 internal data class ViewerFailure(val error: ServerError, val address: ServerAddress)
 
 /**
+ * @property name empty until it is known. The address of a server that shares one file does not tell.
  * @property isClosed whether the server was deleted
  * @property content null until the file has been read
+ * @property progress how much of a PDF has arrived. Other files are small, or are not loaded.
  * @property wordWrap null until the setting has been read. Changing it here does not change the setting.
  * @property find null while the find bar is closed
- * @property sharing null unless the user has just asked for the link
+ * @property link null unless the user has just asked for the link
  */
 internal data class ViewerState(
     val name: String,
     val isClosed: Boolean = false,
     val isLoading: Boolean = false,
-    val content: TextContent? = null,
+    val content: ViewerContent? = null,
+    val progress: PreviewProgress? = null,
     val failure: ViewerFailure? = null,
     val wordWrap: Boolean? = null,
     val lineNumbers: Boolean = true,
     val find: FindState? = null,
-    val sharing: Sharing? = null,
+    val link: LinkRequest? = null,
 )
 
-/** One open file. It is read once, when this is created, and not again after a rotation (`INV-23`). */
-class ViewerViewModel(
+/**
+ * One open file. It is read once, when this is created, and not again after a rotation (`INV-23`).
+ *
+ * @param openPdf returns null if the PDF cannot be shown
+ */
+internal class ViewerViewModel(
     private val serverId: String,
     private val path: RemotePath,
     private val files: RemoteFiles,
+    private val previews: PreviewFolder,
     private val servers: ServerStore,
     private val settings: SettingsStore,
+    private val openPdf: (File) -> PdfPages? = PdfPages::openOrNull,
 ) : ViewModel() {
     private val current = MutableStateFlow(ViewerState(name = path.name.orEmpty()))
-    internal val state: StateFlow<ViewerState> = current.asStateFlow()
+    val state: StateFlow<ViewerState> = current.asStateFlow()
 
     private var loading: Job? = null
     private var searching: Job? = null
-    private var sharing: Job? = null
+    private var linking: Job? = null
+    private var isLargePdfAllowed = false
 
     init {
         load()
@@ -97,36 +147,127 @@ class ViewerViewModel(
         }
     }
 
-    /** Reads the file. Call this again only after a failure. */
+    /** Reads the file. Call this again only if it is not shown, for example after a failure. */
     fun load() {
         loading?.cancel()
-        current.update { it.copy(isLoading = true, failure = null) }
+        current.update { it.copy(isLoading = true, content = null, progress = null, failure = null) }
         loading = viewModelScope.launch {
             try {
-                loadText()
+                loadFile()
             } catch (e: ServerException) {
                 val address = servers.find(serverId)?.address
-                ensureActive()
-                current.update {
-                    it.copy(
-                        isLoading = false,
-                        isClosed = address == null,
-                        failure = address?.let { known -> ViewerFailure(e.error, known) },
-                    )
+                show {
+                    it.copy(isClosed = address == null, failure = address?.let { known -> ViewerFailure(e.error, known) })
                 }
             }
         }
     }
 
-    private suspend fun loadText() {
+    /** Does what [OtherContent.offer] says. */
+    fun acceptOffer() {
+        val offer = (current.value.content as? OtherContent)?.offer ?: return
+        if (offer == PreviewOffer.PREVIEW_LARGE_PDF) isLargePdfAllowed = true
+        load()
+    }
+
+    /** Stops loading a PDF. What has arrived is deleted. */
+    fun cancelPreview() {
+        val progress = current.value.progress ?: return
+        loading?.cancel()
+        current.update {
+            val content =
+                OtherContent("application/pdf", progress.total, "The preview was cancelled.", PreviewOffer.PREVIEW)
+            it.copy(isLoading = false, content = content, progress = null)
+        }
+    }
+
+    /** Ends the loading, unless something has replaced it. */
+    private suspend fun show(change: (ViewerState) -> ViewerState) {
+        currentCoroutineContext().ensureActive()
+        current.update { change(it).copy(isLoading = false, progress = null) }
+    }
+
+    private suspend fun showOther(info: RemoteFileInfo, reason: String? = null, offer: PreviewOffer? = null) =
+        show { it.copy(content = OtherContent(FileTypes.mimeType(info.name, info.contentType), info.size, reason, offer)) }
+
+    private suspend fun loadFile() {
+        var info = RemoteFileInfo(path.name.orEmpty(), contentType = null, size = null)
+        var kind = FileTypes.viewerKind(info.name)
+        // Text and images are recognized by their names, so one request is enough for them.
+        if (path.isRoot || kind !in setOf(ViewerKind.TEXT, ViewerKind.MARKDOWN, ViewerKind.IMAGE)) {
+            info = files.fileInfo(serverId, path)
+            kind = FileTypes.viewerKind(info.name, info.contentType)
+            current.update { it.copy(name = info.name) }
+        }
+        try {
+            when (kind) {
+                // S-14 renders Markdown.
+                ViewerKind.TEXT, ViewerKind.MARKDOWN -> loadText(info)
+                ViewerKind.IMAGE -> loadImage(info)
+                ViewerKind.PDF -> loadPdf(info)
+                // S-26 plays audio and video.
+                ViewerKind.MEDIA, ViewerKind.OTHER -> showOther(info)
+            }
+        } catch (e: ServerException) {
+            // Reading the same file again would not help.
+            if (e.error !is ServerError.TooLarge && e.error != ServerError.NotText) throw e
+            showOther(info, e.error.message)
+        }
+    }
+
+    private suspend fun loadText(info: RemoteFileInfo) {
         val file = files.readText(serverId, path)
-        val language = FileTypes.language(current.value.name)
+        val language = FileTypes.language(info.name, info.contentType)
         val rows = withContext(Dispatchers.Default) { TextRows(file.text) }
-        current.update { it.copy(isLoading = false, content = TextContent(rows, language, file.isEditable)) }
+        show { it.copy(content = TextContent(rows, language, file.isEditable)) }
         // The text is readable before it has its colors.
         val tokens = withContext(Dispatchers.Default) { SyntaxHighlighter.tokens(file.text, language) }
-        current.update { it.copy(content = TextContent(rows, language, file.isEditable, tokens)) }
+        show { it.copy(content = TextContent(rows, language, file.isEditable, tokens)) }
     }
+
+    private suspend fun loadImage(info: RemoteFileInfo) {
+        val bytes = files.readImage(serverId, path)
+        val image = withContext(Dispatchers.Default) { decodeImageOrNull(bytes) }
+        if (image == null) showOther(info, "This image is damaged, or this phone cannot show its format.")
+        else show { it.copy(content = ImageContent(image)) }
+    }
+
+    /** Shows the PDF until this ViewModel is closed, and then deletes it from the phone (`SEC-04`). */
+    private suspend fun loadPdf(info: RemoteFileInfo) {
+        val limit = if (isLargePdfAllowed) Long.MAX_VALUE else Limits.PDF_WITHOUT_ASKING
+        if (info.size != null && info.size > limit) return askAboutLargePdf(info)
+        current.update { it.copy(progress = PreviewProgress(0, info.size)) }
+        // Cleaning up must not have to wait for the main thread.
+        withContext(Dispatchers.IO) {
+            val file = previews.create(serverId, "pdf")
+            var pages: PdfPages? = null
+            try {
+                files.copyTo(file, serverId, path, limit) { received ->
+                    if (isActive) current.update { it.copy(progress = PreviewProgress(received, info.size)) }
+                }
+                pages = openPdf(file)
+                if (pages != null) {
+                    show { it.copy(content = PdfContent(pages)) }
+                    awaitCancellation()
+                }
+            } catch (e: ServerException) {
+                if (e.error !is ServerError.TooLarge) throw e
+                // The server did not say how large it is.
+                return@withContext askAboutLargePdf(info)
+            } finally {
+                withContext(NonCancellable) { pages?.close() }
+                previews.delete(file)
+            }
+            showOther(info, "This PDF is damaged or protected with a password.")
+        }
+    }
+
+    private suspend fun askAboutLargePdf(info: RemoteFileInfo) = showOther(
+        info,
+        "This PDF is larger than ${FileTypes.formatBytes(Limits.PDF_WITHOUT_ASKING)}. Loading it can take long and " +
+            "needs as much free space on this phone.",
+        PreviewOffer.PREVIEW_LARGE_PDF,
+    )
 
     fun toggleWordWrap() = current.update { it.copy(wordWrap = it.wordWrap != true) }
 
@@ -142,7 +283,7 @@ class ViewerViewModel(
     /** Searches the whole text, whatever its size (`VIEW-03`), and jumps to the first match. */
     fun find(query: String) {
         searching?.cancel()
-        val text = current.value.content?.rows?.text ?: return
+        val text = (current.value.content as? TextContent)?.rows?.text ?: return
         updateFind { FindState(query, matches = null, jumps = it.jumps) }
         searching = viewModelScope.launch {
             val matches = withContext(Dispatchers.Default) { findMatches(text, query) { ensureActive() } }
@@ -163,24 +304,24 @@ class ViewerViewModel(
     private fun updateFind(change: (FindState) -> FindState) =
         current.update { state -> state.copy(find = state.find?.let(change)) }
 
-    // Sharing
+    // The link
 
-    /** Looks up the link in the file's folder. The screen then shares it, and calls [finishSharing]. */
-    fun share() {
-        if (current.value.sharing != null) return
-        current.update { it.copy(sharing = Sharing.Searching) }
-        sharing = viewModelScope.launch {
+    /** Looks up the link in the file's folder. The screen then uses it, and calls [finishLink]. */
+    fun requestLink(target: LinkTarget) {
+        if (current.value.link != null) return
+        current.update { it.copy(link = LinkRequest(target)) }
+        linking = viewModelScope.launch {
             val result = try {
-                Sharing.Ready(files.linkTo(serverId, path))
+                LinkRequest(target, link = files.linkTo(serverId, path))
             } catch (e: ServerException) {
-                Sharing.Failed(e.error)
+                LinkRequest(target, error = e.error)
             }
-            current.update { it.copy(sharing = result) }
+            current.update { it.copy(link = result) }
         }
     }
 
-    fun finishSharing() {
-        sharing?.cancel()
-        current.update { it.copy(sharing = null) }
+    fun finishLink() {
+        linking?.cancel()
+        current.update { it.copy(link = null) }
     }
 }

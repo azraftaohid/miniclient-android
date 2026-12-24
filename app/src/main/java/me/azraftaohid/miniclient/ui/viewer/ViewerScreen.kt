@@ -25,23 +25,35 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
+import me.azraftaohid.miniclient.ui.common.rememberBrowser
 
-/** Shows one file. */
+/**
+ * Shows one file.
+ *
+ * @param onDownload null until the app can download files (S-21)
+ */
 @Composable
-fun ViewerScreen(viewModel: ViewerViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ViewerScreen(
+    viewModel: ViewerViewModel,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDownload: (() -> Unit)? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(enabled = state.find != null, onBack = viewModel::closeFind)
-    ShareLink(state.sharing, viewModel::finishSharing)
+    UseLink(state.link, viewModel::finishLink)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -49,28 +61,39 @@ fun ViewerScreen(viewModel: ViewerViewModel, onBack: () -> Unit, modifier: Modif
         topBar = { ViewerTopBar(state, viewModel, onBack) },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            val content = state.content
-            val wordWrap = state.wordWrap
             if (state.isClosed) {
                 EmptyState("Server deleted", "This file was on a server that you have deleted.")
-            } else if (content != null && wordWrap != null) {
-                TextFileView(content, wordWrap, state.lineNumbers, state.find, viewModel)
+            } else {
+                Content(state, viewModel, onDownload)
             }
             state.failure?.let {
                 // The folder screen can update the address and ask for a password.
-                ServerErrorCard(
-                    it.error, it.address, onUpdate = null, Modifier.padding(16.dp),
-                    onRetry = viewModel::load.takeUnless { _ -> it.error.isAboutContent },
-                )
+                ServerErrorCard(it.error, it.address, onUpdate = null, Modifier.padding(16.dp), onRetry = viewModel::load)
             }
-            if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("viewer_loading"))
+            val progress = state.progress
+            if (progress != null) {
+                PreviewProgressView(progress, viewModel::cancelPreview)
+            } else if (state.isLoading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().testTag("viewer_loading"))
+            }
         }
     }
 }
 
-/** Reading the same file again would not help. */
-private val ServerError.isAboutContent: Boolean
-    get() = this is ServerError.TooLarge || this == ServerError.NotText
+@Composable
+private fun Content(state: ViewerState, viewModel: ViewerViewModel, onDownload: (() -> Unit)?) {
+    when (val content = state.content) {
+        null -> Unit
+        is TextContent -> state.wordWrap?.let { TextFileView(content, it, state.lineNumbers, state.find, viewModel) }
+        is ImageContent ->
+            ZoomableImage(remember(content) { content.image.asImageBitmap() }, state.name, background = Color.Black)
+        is PdfContent -> PdfView(content.pages)
+        is OtherContent -> OtherFileCard(
+            state.name, content, isOpening = state.link != null, viewModel::acceptOffer,
+            onOpenInBrowser = { viewModel.requestLink(LinkTarget.BROWSER) }, onDownload,
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,7 +107,7 @@ private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack:
             }
         },
         actions = {
-            if (state.content != null) {
+            if (state.content is TextContent) {
                 IconButton(viewModel::openFind, Modifier.testTag("viewer_find")) {
                     Icon(Icons.Filled.Search, contentDescription = "Find in this file")
                 }
@@ -97,7 +120,11 @@ private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack:
                 }
             }
             if (!state.isClosed) {
-                IconButton(viewModel::share, Modifier.testTag("viewer_share"), enabled = state.sharing == null) {
+                IconButton(
+                    onClick = { viewModel.requestLink(LinkTarget.SHARE) },
+                    modifier = Modifier.testTag("viewer_share"),
+                    enabled = state.link == null,
+                ) {
                     Icon(Icons.Filled.Share, contentDescription = "Share link")
                 }
             }
@@ -105,16 +132,15 @@ private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack:
     )
 }
 
-/** Opens Android's share sheet as soon as the link is known. */
+/** Opens Android's share sheet or the browser as soon as the link is known. */
 @Composable
-private fun ShareLink(sharing: Sharing?, onFinish: () -> Unit) {
+private fun UseLink(request: LinkRequest?, onFinish: () -> Unit) {
     val context = LocalContext.current
-    LaunchedEffect(sharing) {
-        when (sharing) {
-            null, Sharing.Searching -> return@LaunchedEffect
-            is Sharing.Ready -> context.shareText(sharing.link)
-            is Sharing.Failed -> Toast.makeText(context, sharing.error.message, Toast.LENGTH_LONG).show()
-        }
+    val openInBrowser = rememberBrowser()
+    LaunchedEffect(request) {
+        if (request == null || request.isRunning) return@LaunchedEffect
+        request.error?.let { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+        request.link?.let { if (request.target == LinkTarget.SHARE) context.shareText(it) else openInBrowser(it) }
         onFinish()
     }
 }

@@ -49,14 +49,13 @@ import me.azraftaohid.miniclient.files.RemoteEntry
 
 /**
  * @param size null if it is not known
- * @param onClick null if the app cannot open this item
  * @param onDelete null if the server does not allow it
  */
 @Composable
 internal fun EntryRow(
     entry: RemoteEntry,
     size: String?,
-    onClick: (() -> Unit)?,
+    onClick: () -> Unit,
     onCopyLink: () -> Unit,
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -65,7 +64,7 @@ internal fun EntryRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .clickable(onClick = onClick)
                 .heightIn(min = 64.dp)
                 .padding(start = 14.dp, top = 11.dp, end = 6.dp, bottom = 11.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

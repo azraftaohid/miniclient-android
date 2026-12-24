@@ -1,5 +1,7 @@
 package me.azraftaohid.miniclient.files
 
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -80,6 +82,14 @@ data class RemoteEntry(
 )
 
 /**
+ * What the server says about a file without sending it.
+ *
+ * @property contentType the MIME type as the server sent it
+ * @property size in bytes, or null if unknown
+ */
+data class RemoteFileInfo(val name: String, val contentType: String?, val size: Long?)
+
+/**
  * The text of a file, for reading it.
  *
  * @property isEditable whether an editor could write the text back without changing anything else (`A-6`, `INV-10`).
@@ -135,10 +145,60 @@ class RemoteFiles(
     }
 
     /**
+     * Asks for a file's name, type and size. The name is the server's own, because an address that leads to a file
+     * does not have to contain it (`PROT-04`).
+     *
+     * @param file the root stands for the server's saved address, if that leads to a file
+     */
+    suspend fun fileInfo(serverId: String, file: RemotePath): RemoteFileInfo {
+        val server = find(serverId)
+        val info = apiFor(server, findRootOf(file, server)).fileInfo(file)
+        val name = file.name ?: info.name ?: server.address.path.name ?: server.address.host
+        return RemoteFileInfo(name, info.contentType, info.size)
+    }
+
+    /**
+     * Reads an image of up to [Limits.LOAD_IMAGE] into memory. It is never written to the phone (`SEC-04`).
+     *
+     * @param file as in [fileInfo]
+     */
+    suspend fun readImage(serverId: String, file: RemotePath): ByteArray {
+        val server = find(serverId)
+        return apiFor(server, findRootOf(file, server)).readFile(file, Limits.LOAD_IMAGE).bytes
+    }
+
+    /**
+     * Writes a file to [target], which must exist and is replaced. If this fails or is cancelled, the caller
+     * deletes what was written so far. Fails with [ServerError.TooLarge] as soon as there are more than [limitBytes].
+     *
+     * @param file as in [fileInfo]
+     * @param onProgress receives the number of bytes written so far, on a background thread
+     */
+    suspend fun copyTo(
+        target: File,
+        serverId: String,
+        file: RemotePath,
+        limitBytes: Long,
+        onProgress: (Long) -> Unit,
+    ) {
+        val server = find(serverId)
+        val api = apiFor(server, findRootOf(file, server))
+        withContext(Dispatchers.IO) {
+            val output = try {
+                target.outputStream()
+            } catch (e: IOException) {
+                throw ServerException(ServerError.CannotStore, e)
+            }
+            // After a cancellation, closing it also stops the thread that may still be writing.
+            output.use { api.copyFile(file, it, limitBytes, onProgress) }
+        }
+    }
+
+    /**
      * Reads a text file of up to [Limits.VIEW_TEXT]. Fails with [ServerError.TooLarge] as soon as there is more
      * (`INV-27`), and with [ServerError.NotText] if it is not text.
      *
-     * @param file the root stands for the server's saved address, if that leads to a file
+     * @param file as in [fileInfo]
      */
     suspend fun readText(serverId: String, file: RemotePath): RemoteText {
         val server = find(serverId)

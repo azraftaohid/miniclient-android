@@ -1,6 +1,7 @@
 package me.azraftaohid.miniclient
 
 import android.content.Context
+import me.azraftaohid.miniclient.files.PreviewFolder
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.protocol.HttpClients
 import me.azraftaohid.miniclient.servers.PasswordStore
@@ -16,9 +17,9 @@ class AppGraph(context: Context) {
     val passwords = PasswordStore(context.noBackupFilesDir)
     val httpClients = HttpClients()
     val connector = ServerConnector(httpClients)
-    val serverRemover = ServerRemover(
-        servers, passwords, settings, httpClients, context.cacheDir.resolve(MiniClientApp.PREVIEW_FOLDER),
-    )
+    private val previewRoot = context.cacheDir.resolve(MiniClientApp.PREVIEW_FOLDER)
+    val previews = PreviewFolder(previewRoot)
+    val serverRemover = ServerRemover(servers, passwords, settings, httpClients, previewRoot)
     val serverSaver = ServerSaver(servers, passwords, serverRemover::forgetClient)
     val files = RemoteFiles(servers, passwords, httpClients)
 }

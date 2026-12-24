@@ -16,17 +16,22 @@ import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerError
+import me.azraftaohid.miniclient.files.PreviewFolder
 import me.azraftaohid.miniclient.protocol.HttpClients
 import me.azraftaohid.miniclient.protocol.address
 import me.azraftaohid.miniclient.protocol.file
+import me.azraftaohid.miniclient.storage.allFiles
 import me.azraftaohid.miniclient.ui.browse.BrowseSetup
 import me.azraftaohid.miniclient.ui.browse.page
 import me.azraftaohid.miniclient.ui.browse.pageWithRows
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
+import mockwebserver3.MockResponseBody
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import okio.Buffer
+import okio.BufferedSink
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -52,6 +57,9 @@ class ViewerViewModelTest {
     private var answer: (RecordedRequest) -> MockResponse = { file("hello\n") }
     private lateinit var app: BrowseSetup
 
+    private val previewRoot by lazy { folder.root.resolve("preview") }
+    private val previews by lazy { PreviewFolder(previewRoot) }
+
     /** Keeps the ViewModel like an activity that is rotated. */
     private val store = ViewModelStore()
 
@@ -61,7 +69,10 @@ class ViewerViewModelTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request.url.encodedPath
-                return answer(request)
+                val response = answer(request)
+                if (request.method != "HEAD") return response
+                // The server would send the body otherwise.
+                return MockResponse.Builder().code(response.code).headers(response.headers).build()
             }
         }
         server.start()
@@ -80,7 +91,7 @@ class ViewerViewModelTest {
     private fun open(vararg path: String = arrayOf("docs", "a.txt")): ViewerViewModel {
         val factory = viewModelFactory {
             initializer {
-                ViewerViewModel("a", RemotePath(path.toList()), app.files, app.servers, app.settings)
+                ViewerViewModel("a", RemotePath(path.toList()), app.files, previews, app.servers, app.settings) { null }
             }
         }
         return ViewModelProvider.create(store, factory)[ViewerViewModel::class]
@@ -90,7 +101,9 @@ class ViewerViewModelTest {
         withTimeout(20_000) { state.first(condition) }
     }
 
-    private fun ViewerViewModel.awaitText(): TextContent = checkNotNull(await { it.content != null }.content)
+    private fun ViewerViewModel.awaitText(): TextContent = await { it.content != null }.content as TextContent
+
+    private fun ViewerViewModel.awaitOther(): OtherContent = await { it.content is OtherContent }.content as OtherContent
 
     private fun ViewerViewModel.awaitError(): ServerError = checkNotNull(await { it.failure != null }.failure).error
 
@@ -199,14 +212,150 @@ class ViewerViewModelTest {
     @Test
     fun `binary and oversized files are refused`() {
         answer = { file(byteArrayOf(0x61, 0, 0xFF.toByte())) }
-        assertEquals(ServerError.NotText, open().awaitError())
+        assertEquals(ServerError.NotText.message, open().awaitOther().reason)
         store.clear()
         // Valid UTF-8, but not text.
         answer = { file(byteArrayOf(0x61, 0, 0x62)) }
-        assertEquals(ServerError.NotText, open().awaitError())
+        assertEquals(ServerError.NotText.message, open().awaitOther().reason)
         store.clear()
         answer = { file(ByteArray(Limits.VIEW_TEXT.toInt() + 1) { 0x61 }) }
-        assertEquals(ServerError.TooLarge(Limits.VIEW_TEXT), open().awaitError())
+        assertEquals(ServerError.TooLarge(Limits.VIEW_TEXT).message, open().awaitOther().reason)
+    }
+
+    @Test
+    fun `an image over the limit is refused before it is read`() {
+        answer = { file("x").newBuilder().setHeader("Content-Length", Limits.LOAD_IMAGE + 1).build() }
+        assertEquals(ServerError.TooLarge(Limits.LOAD_IMAGE).message, open("photo.JPG").awaitOther().reason)
+        // Without a length, it is stopped at the limit.
+        store.clear()
+        answer = { endless("image/jpeg") }
+        assertEquals(ServerError.TooLarge(Limits.LOAD_IMAGE).message, open("photo.jpg").awaitOther().reason)
+        assertEquals("One request each", 2, requests.size)
+        assertFalse("Images never reach the disk", previewRoot.exists())
+    }
+
+    // Previews of PDFs
+
+    /** Never ends, and does not say how large it is. */
+    private fun endless(type: String): MockResponse = MockResponse.Builder()
+        .setHeader("Content-Disposition", "inline; filename=\"a\"")
+        .setHeader("Content-Type", type)
+        .body(object : MockResponseBody {
+            override val contentLength = -1L
+            override fun writeTo(sink: BufferedSink) {
+                val part = ByteArray(1024 * 1024)
+                while (true) sink.write(part)
+            }
+        })
+        .build()
+
+    private fun pdf(content: String = "%PDF-1.4"): MockResponse =
+        file(content.toByteArray(), "a.pdf").newBuilder().setHeader("Content-Type", "application/pdf").build()
+
+    private fun previewFiles() = previewRoot.allFiles()
+
+    @Test
+    fun `a PDF shows its progress, and cancelling deletes what has arrived`() {
+        answer = {
+            pdf("x".repeat(500_000)).newBuilder().throttleBody(100_000, 200, TimeUnit.MILLISECONDS).build()
+        }
+        val viewModel = open("a.pdf")
+        val progress = checkNotNull(viewModel.await { (it.progress?.received ?: 0) > 0 }.progress)
+        assertEquals(500_000L, progress.total)
+        val partial = previewFiles().single()
+        assertTrue("$partial", partial.parentFile?.name == "a" && partial.extension == "pdf")
+
+        viewModel.cancelPreview()
+        assertEquals(PreviewOffer.PREVIEW, viewModel.awaitOther().offer)
+        assertNull(viewModel.state.value.progress)
+        awaitTrue(1_000) { running() == 0 && !previewRoot.resolve("a").exists() }
+
+        // The JVM cannot draw PDFs, so every file counts as damaged here. MediaViewTest shows real ones.
+        answer = { pdf() }
+        viewModel.acceptOffer()
+        val content = viewModel.await { (it.content as? OtherContent)?.offer == null && !it.isLoading }.content
+        assertEquals("application/pdf", (content as OtherContent).mimeType)
+        assertTrue("${content.reason}", "damaged" in content.reason.orEmpty())
+        awaitTrue(1_000) { previewRoot.list().orEmpty().isEmpty() }
+    }
+
+    @Test
+    fun `leaving while a PDF is loading deletes it and stops the request`() {
+        answer = {
+            pdf("x".repeat(500_000)).newBuilder().throttleBody(1_000, 1, TimeUnit.SECONDS).build()
+        }
+        open("a.pdf").await { (it.progress?.received ?: 0) > 0 }
+        assertEquals(1, previewFiles().size)
+        store.clear()
+        awaitTrue(1_000) { running() == 0 && previewRoot.list().orEmpty().isEmpty() }
+    }
+
+    @Test
+    fun `a failed PDF leaves nothing behind`() {
+        answer = {
+            if (it.method == "HEAD") pdf()
+            else pdf("x".repeat(500_000)).newBuilder().onResponseBody(SocketEffect.ShutdownConnection).build()
+        }
+        val viewModel = open("a.pdf")
+        assertEquals(ServerError.ConnectionLost, viewModel.awaitError())
+        awaitTrue(1_000) { previewRoot.list().orEmpty().isEmpty() }
+    }
+
+    @Test
+    fun `a PDF over 100 MiB is not requested before the user agrees`() {
+        val size = Limits.PDF_WITHOUT_ASKING + 1
+        val methods = Collections.synchronizedList(mutableListOf<String>())
+        answer = {
+            methods += it.method
+            if (it.method == "HEAD") pdf("").newBuilder().setHeader("Content-Length", size).build() else pdf()
+        }
+        val viewModel = open("a.pdf")
+        val question = viewModel.awaitOther()
+        assertEquals(PreviewOffer.PREVIEW_LARGE_PDF to size, question.offer to question.size)
+        assertEquals(listOf("HEAD"), methods)
+        viewModel.acceptOffer()
+        viewModel.await { (it.content as? OtherContent)?.offer == null && !it.isLoading }
+        assertEquals(listOf("HEAD", "HEAD", "GET"), methods)
+    }
+
+    @Test
+    fun `a PDF of unknown size stops at 100 MiB and asks`() {
+        answer = { endless("application/pdf") }
+        val question = open("a.pdf").awaitOther()
+        assertEquals(PreviewOffer.PREVIEW_LARGE_PDF to null, question.offer to question.size)
+        awaitTrue(1_000) { previewRoot.list().orEmpty().isEmpty() }
+    }
+
+    // Single files and other types
+
+    @Test
+    fun `the only file of a server is shown under its real name`() {
+        app.save(server.address("/share"))
+        answer = { file("fn main() {}".toByteArray(), "main.rs") }
+        val viewModel = open(path = emptyArray())
+        assertEquals("rust", viewModel.awaitText().language)
+        assertEquals("main.rs", viewModel.state.value.name)
+        assertEquals("One question about the name, one request for the content", listOf("/share", "/share"), requests)
+    }
+
+    @Test
+    fun `other types are described but not loaded`() {
+        val methods = Collections.synchronizedList(mutableListOf<String>())
+        answer = {
+            methods += it.method
+            MockResponse.Builder().setHeader("Content-Disposition", "attachment; filename=\"x\"")
+                .setHeader("Content-Type", "application/x-thing").setHeader("Content-Length", 1536).build()
+        }
+        assertEquals(OtherContent("application/x-thing", 1536), open("data.bin").awaitOther())
+        store.clear()
+        assertEquals(OtherContent("audio/mpeg", 1536), open("song.mp3").awaitOther())
+        assertEquals(listOf("HEAD", "HEAD"), methods)
+    }
+
+    @Test
+    fun `the content type decides if the name says nothing`() {
+        answer = { file("plain") }
+        assertEquals("plain", open("no extension").awaitText().rows.text)
     }
 
     // Finding text
@@ -258,8 +407,8 @@ class ViewerViewModelTest {
             assertEquals(size - 6, checkNotNull(last.matches)[last.current])
 
             val isColored = size <= SyntaxHighlighter.MAX_LENGTH
-            val tokens = if (isColored) viewModel.await { !it.content?.tokens.isNullOrEmpty() } else viewModel.state.value
-            assertEquals(isColored, checkNotNull(tokens.content).tokens.isNotEmpty())
+            val tokens = if (isColored) viewModel.await { !(it.content as? TextContent)?.tokens.isNullOrEmpty() } else viewModel.state.value
+            assertEquals(isColored, (tokens.content as TextContent).tokens.isNotEmpty())
             store.clear()
         }
     }
@@ -278,9 +427,11 @@ class ViewerViewModelTest {
         assertTrue(runBlocking { app.settings.settings.first() }.wordWrap)
     }
 
-    private fun ViewerViewModel.awaitLink(): Sharing? {
-        share()
-        return await { it.sharing !is Sharing.Searching }.sharing.also { finishSharing() }
+    private fun ViewerViewModel.awaitLink(): Any? {
+        requestLink(LinkTarget.SHARE)
+        val request = checkNotNull(await { it.link?.isRunning == false }.link)
+        finishLink()
+        return request.link ?: request.error
     }
 
     @Test
@@ -291,9 +442,9 @@ class ViewerViewModelTest {
         val viewModel = open()
         viewModel.awaitText()
         assertEquals("Opening a file needs no folder", listOf("/docs/a.txt"), requests)
-        assertEquals(Sharing.Ready("https://cdn.example/x/a.txt"), viewModel.awaitLink())
+        assertEquals("https://cdn.example/x/a.txt", viewModel.awaitLink())
         assertEquals(listOf("/docs/a.txt", "/docs/"), requests)
-        assertNull(viewModel.state.value.sharing)
+        assertNull(viewModel.state.value.link)
     }
 
     @Test
@@ -302,18 +453,18 @@ class ViewerViewModelTest {
         val own = "${server.address().url}docs/a%20b.txt"
         answer = { if (it.url.encodedPath.endsWith("/")) page("other.txt", root = "/") else file("x") }
         val viewModel = open("docs", "a b.txt")
-        assertEquals(Sharing.Ready(own), viewModel.awaitLink())
+        assertEquals(own, viewModel.awaitLink())
         answer = { MockResponse(code = 404) }
-        assertEquals(Sharing.Ready(own), viewModel.awaitLink())
+        assertEquals(own, viewModel.awaitLink())
         answer = { MockResponse(code = 500) }
-        assertEquals(Sharing.Failed(ServerError.Http(500, null)), viewModel.awaitLink())
+        assertEquals(ServerError.Http(500, null), viewModel.awaitLink())
     }
 
     @Test
     fun `the only file of a server is shared by the server's address`() {
         app.save(server.address("/files/a.txt"))
         answer = { file("x") }
-        assertEquals(Sharing.Ready(server.address("/files/a.txt").url), open(path = emptyArray()).awaitLink())
+        assertEquals(server.address("/files/a.txt").url, open(path = emptyArray()).awaitLink())
         assertTrue("$requests", requests.none { it.endsWith("/") })
     }
 }

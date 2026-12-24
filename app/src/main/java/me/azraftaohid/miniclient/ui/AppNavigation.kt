@@ -182,7 +182,7 @@ private fun Screens(
         composable<ViewerRoute> { entry ->
             val route = entry.toRoute<ViewerRoute>()
             val viewModel = viewModel {
-                ViewerViewModel(route.serverId, route.path, graph.files, graph.servers, graph.settings)
+                ViewerViewModel(route.serverId, route.path, graph.files, graph.previews, graph.servers, graph.settings)
             }
             ViewerScreen(viewModel, onBack = { navController.ifCurrent(entry) { navController.popBackStack() } })
         }
