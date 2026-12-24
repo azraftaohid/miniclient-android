@@ -54,7 +54,7 @@ class FileContent(val info: FileInfo, val bytes: ByteArray)
  *   loaded, the address itself takes its place.
  */
 class MiniserveApi(
-    clients: HttpClients,
+    private val clients: HttpClients,
     private val access: ServerAccess,
     private val root: RemotePath = access.address.path,
 ) {
@@ -65,6 +65,9 @@ class MiniserveApi(
     private val uploadClient by lazy {
         client.newBuilder().readTimeout(5, TimeUnit.MINUTES).writeTimeout(5, TimeUnit.MINUTES).build()
     }
+
+    /** Whether the server has presented a certificate, trusted or not, and so speaks HTTPS (`A-3`). */
+    val hasSeenCertificate: Boolean get() = clients.hasSeenCertificate(access)
 
     /** Finds out what the server's address leads to, without downloading a shared file. */
     suspend fun openAddress(): ServerPage = open(urlOf(access.address.path.segments))
@@ -246,7 +249,7 @@ class MiniserveApi(
     } catch (e: ServerException) {
         throw e
     } catch (e: IOException) {
-        throw ServerException(connectionError(e), e)
+        throw ServerException(e.findRejectedCertificate()?.error ?: connectionError(e), e)
     }
 
     private fun connectionError(e: IOException): ServerError = when (e) {

@@ -3,11 +3,13 @@ package me.azraftaohid.miniclient.contract
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
-import java.net.URL
 import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.decodeCertificatePem
 
 /** The two supported servers, in the order in which `MINISERVE_BINS` lists them. */
 enum class MiniserveVersion(val versionOutput: String) {
@@ -21,12 +23,22 @@ enum class MiniserveVersion(val versionOutput: String) {
 /** A real miniserve that serves one disposable folder on a loopback port until it is closed. */
 class MiniserveProcess private constructor(
     private val process: Process,
-    private val port: Int,
+    port: Int,
+    certificate: File?,
     private val log: File,
 ) : Closeable {
 
     /** Without a trailing slash. */
-    val baseUrl: String = "http://$LOOPBACK:$port"
+    val baseUrl: String = "${if (certificate != null) "https" else "http"}://$LOOPBACK:$port"
+
+    /** Only asks whether the server is up, so it does not check the host name. */
+    private val healthcheckClient = OkHttpClient.Builder().callTimeout(1, TimeUnit.SECONDS).apply {
+        if (certificate == null) return@apply
+        val trust = HandshakeCertificates.Builder()
+            .addTrustedCertificate(certificate.readText().decodeCertificatePem())
+            .build()
+        sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).hostnameVerifier { _, _ -> true }
+    }.build()
 
     // Also stops the server if the test JVM is stopped before `close` runs.
     private val shutdownHook = Thread { process.destroyForcibly() }
@@ -53,27 +65,27 @@ class MiniserveProcess private constructor(
 
     private fun awaitHealthy(healthcheckUrl: String) {
         val deadline = System.nanoTime() + STARTUP_TIMEOUT_NANOS
+        var lastProblem: String? = null
         while (System.nanoTime() < deadline) {
             if (!process.isAlive) {
                 throw AssertionError("miniserve exited with ${process.exitValue()} while starting:\n${output()}")
             }
+            val problem = healthProblem(healthcheckUrl)
             // Checked again after the answer, in case another process answered on this port.
-            if (answersHealthcheck(healthcheckUrl) && process.isAlive) return
+            if (problem == null && process.isAlive) return
+            lastProblem = problem
             Thread.sleep(50)
         }
-        throw AssertionError("miniserve was not ready within 30 seconds:\n${output()}")
+        throw AssertionError("miniserve was not ready within 30 seconds ($lastProblem):\n${output()}")
     }
 
-    private fun answersHealthcheck(url: String): Boolean {
-        val connection = URL(url).openConnection() as HttpURLConnection
+    /** Returns null if the server is ready. */
+    private fun healthProblem(url: String): String? {
+        val request = Request.Builder().url(url).header("Connection", "close").build()
         return try {
-            connection.connectTimeout = 1_000
-            connection.readTimeout = 1_000
-            connection.responseCode == HttpURLConnection.HTTP_OK
-        } catch (_: IOException) {
-            false
-        } finally {
-            connection.disconnect()
+            healthcheckClient.newCall(request).execute().use { if (it.code == 200) null else "status ${it.code}" }
+        } catch (e: IOException) {
+            e.toString()
         }
     }
 
@@ -107,10 +119,10 @@ class MiniserveProcess private constructor(
                 .redirectOutput(log)
                 .apply { environment().keys.removeAll { it.startsWith("MINISERVE_") } }
                 .start()
-            val server = MiniserveProcess(process, port, log)
+            val server = MiniserveProcess(process, port, valueOf("--tls-cert", options)?.let(::File), log)
             try {
                 // A route prefix, unlike a random route, also applies to the healthcheck.
-                val prefix = options.indexOf("--route-prefix").let { if (it < 0) "" else "/" + options[it + 1] }
+                val prefix = valueOf("--route-prefix", options)?.let { "/$it" }.orEmpty()
                 server.awaitHealthy(server.baseUrl + prefix + HEALTHCHECK_PATH)
             } catch (e: Throwable) {
                 server.close()
@@ -118,6 +130,9 @@ class MiniserveProcess private constructor(
             }
             return server
         }
+
+        private fun valueOf(option: String, options: Array<out String>): String? =
+            options.indexOf(option).takeIf { it >= 0 }?.let { options[it + 1] }
     }
 }
 

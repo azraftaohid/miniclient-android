@@ -1,6 +1,5 @@
 package me.azraftaohid.miniclient.protocol
 
-import javax.net.ssl.HostnameVerifier
 import kotlinx.coroutines.runBlocking
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.Scheme
@@ -22,7 +21,6 @@ class RedirectRulesTest {
     private val file = RemotePath(listOf("a.txt"))
 
     private val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
-    private val trust = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
 
     @Before
     fun start() {
@@ -40,8 +38,8 @@ class RedirectRulesTest {
     }
 
     private fun api(server: MockWebServer): MiniserveApi {
-        val rule = CertificateRule(trust.trustManager, HostnameVerifier { _, _ -> true })
-        return MiniserveApi(HttpClients(), ServerAccess(server.address("pre"), "me", "secret", rule))
+        val approved = ApprovedCertificate(certificate.certificate.encoded)
+        return MiniserveApi(HttpClients(), ServerAccess(server.address("pre"), "me", "secret", approved))
     }
 
     private fun readError(server: MockWebServer) = serverErrorOf { api(server).readFile(file, 100) }

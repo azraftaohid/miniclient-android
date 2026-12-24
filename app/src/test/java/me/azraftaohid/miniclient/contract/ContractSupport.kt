@@ -3,7 +3,6 @@ package me.azraftaohid.miniclient.contract
 import java.io.File
 import java.util.concurrent.TimeUnit
 import me.azraftaohid.miniclient.core.RemotePath
-import me.azraftaohid.miniclient.core.Scheme
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.core.TypedAddress
 import me.azraftaohid.miniclient.protocol.HttpClients
@@ -11,6 +10,7 @@ import me.azraftaohid.miniclient.protocol.Listing
 import me.azraftaohid.miniclient.protocol.MiniserveApi
 import me.azraftaohid.miniclient.protocol.ServerAccess
 import me.azraftaohid.miniclient.protocol.ServerPage
+import okhttp3.tls.HeldCertificate
 
 /** A server whose root is known, as after connecting to it. */
 internal class Connection(val api: MiniserveApi, val listing: Listing) {
@@ -21,7 +21,7 @@ internal class Connection(val api: MiniserveApi, val listing: Listing) {
 /** @param path the path of the server's address, encoded and without a slash at the start */
 internal fun MiniserveProcess.access(path: String = "", user: String = "", password: String = ""): ServerAccess {
     val typed = requireNotNull(TypedAddress.parseOrNull("$baseUrl/$path"))
-    return ServerAccess(typed.withScheme(Scheme.HTTP), user, password)
+    return ServerAccess(typed.withScheme(requireNotNull(typed.scheme)), user, password)
 }
 
 internal fun MiniserveProcess.api(path: String = "", user: String = "", password: String = ""): MiniserveApi =
@@ -52,3 +52,13 @@ internal fun pathOf(vararg names: String) = RemotePath(names.toList())
 /** Writes a file, and creates its folder if needed. */
 internal fun File.write(path: String, content: String = "hello\n"): File =
     resolve(path).apply { parentFile?.mkdirs() }.apply { writeText(content) }
+
+/** miniserve cannot read the elliptic curve keys that [HeldCertificate] writes. */
+internal fun serverCertificate(): HeldCertificate.Builder = HeldCertificate.Builder().rsa2048()
+
+/** Writes the certificate and its key into [folder], and returns the options that make miniserve use them. */
+internal fun HeldCertificate.writeTo(folder: File): Array<String> {
+    val certificate = folder.write("cert.pem", certificatePem())
+    val key = folder.write("key.pem", privateKeyPkcs8Pem())
+    return arrayOf("--tls-cert", certificate.path, "--tls-key", key.path)
+}

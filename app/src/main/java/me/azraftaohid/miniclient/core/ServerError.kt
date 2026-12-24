@@ -28,18 +28,27 @@ sealed interface ServerError {
 
     // HTTPS
 
+    /** The user can solve these by approving [certificate] for this server (`M-7`). */
+    sealed interface CertificateProblem : ServerError {
+        val certificate: CertificateDetails
+    }
+
     /** Android does not trust the certificate, and the user has not approved it. */
-    data class UntrustedCertificate(val certificate: CertificateDetails) : ServerError {
+    data class UntrustedCertificate(override val certificate: CertificateDetails) : CertificateProblem {
         override val message get() = "The server's certificate is not trusted by this phone."
     }
 
-    /** The certificate is not the one the user approved for this server. */
-    data class ChangedCertificate(val certificate: CertificateDetails) : ServerError {
+    /** The certificate is neither trusted for this host nor the one the user approved for this server. */
+    data class ChangedCertificate(override val certificate: CertificateDetails) : CertificateProblem {
         override val message get() = "The server's certificate has changed since you approved it."
     }
 
-    data class WrongHostCertificate(val host: String, val certificate: CertificateDetails) : ServerError {
-        override val message get() = "The server's certificate is not valid for \"$host\"."
+    /** Android trusts the certificate, but not for this host name. */
+    data class WrongHostCertificate(
+        val host: String,
+        override val certificate: CertificateDetails,
+    ) : CertificateProblem {
+        override val message get() = "The server's certificate is for another host name, not for \"$host\"."
     }
 
     /** HTTPS failed for a reason other than the certificate. */
@@ -136,10 +145,13 @@ class ServerException(val error: ServerError, cause: Throwable? = null) : IOExce
 /**
  * What the user compares before approving a certificate.
  *
+ * @property name whom the certificate was issued to
+ * @property issuer who issued it. A self-signed certificate names itself.
  * @property sha256 the fingerprint, as pairs of hex digits
  */
 data class CertificateDetails(
     val name: String,
+    val issuer: String,
     val sha256: String,
     val validFrom: Instant,
     val validUntil: Instant,
