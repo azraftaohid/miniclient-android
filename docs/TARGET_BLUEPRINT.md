@@ -204,7 +204,7 @@ There are no interfaces with a single implementation. Tests use the real classes
 | Coroutines | `1.11.0` | Background work | Same as today. |
 | kotlinx.serialization | `1.13.0` | JSON files, navigation routes | Both would need hand-written code. |
 | DataStore | `1.3.0` | Safe file updates | A crash during a write could corrupt the server list. |
-| markdown-it, texmath, KaTeX, footnote, task-lists, highlight.js | `15.2.1`, `1.0.0`, `0.19.1`, `4.1.0`, `2.1.1`, `11.13.0` | Markdown (bundled assets) | `OD-16` needs typeset math. All licenses are MIT, ISC or BSD-3. |
+| markdown-it, texmath, KaTeX, footnote, task-lists, highlight.js | `15.2.1`, `1.0.0`, `0.19.1`, `4.1.0`, `2.1.1`, `11.13.0` | Markdown (bundled assets) | `OD-16` needs typeset math. All licenses are MIT, ISC or BSD-3. `esbuild` `0.28.2` (MIT) joins them into one script. It is only a build tool of `tools/markdown`. |
 | Media3 | `1.11.2` | Audio and video, added in S-26 | `R-25` would need a custom player. |
 | Test only: JUnit, `mockwebserver3`, `okhttp-tls`, coroutines-test, AndroidX Test runner and JUnit extension, Compose UI Test | `4.13.2`, `5.5.1`, `5.5.1`, `1.11.0`, `1.7.0` and `1.3.0`, Compose BOM | Gates in Section 7 | The invariants could not be checked automatically. |
 
@@ -632,7 +632,7 @@ export ANDROID_SERIAL="${1:?Usage: check-device.sh <serial> [fully.qualified.Tes
 - **Contract tests** fail, not skip, when `MINISERVE_BINS` is missing. The variable must be declared as an input of the `Test` tasks. Otherwise Gradle reuses old results after the binary changes.
 - **The test harness** passes the folder as the *first* argument. `-u` takes an optional value and would otherwise swallow the folder path **[tested]**. It binds to `127.0.0.1` and waits up to 30 seconds, because the debug binary starts slowly.
 - **`testOptions.unitTests.isReturnDefaultValues = true`** keeps OkHttp from printing a stack trace in JVM tests **[tested]**.
-- **Lint** disables `GradleDependency`, `NewerVersionAvailable`, `AndroidGradlePluginVersion` and `OldTargetApi`. The first three change with time, so the same commit could pass one day and fail the next. The last contradicts `A-7`. `CustomX509TrustManager` is suppressed on `ServerTrust` only, because approving one certificate (`M-7`, `INV-4`) needs a trust manager of its own.
+- **Lint** disables `GradleDependency`, `NewerVersionAvailable`, `AndroidGradlePluginVersion` and `OldTargetApi`. The first three change with time, so the same commit could pass one day and fail the next. The last contradicts `A-7`. `CustomX509TrustManager` is suppressed on `ServerTrust` only, because approving one certificate (`M-7`, `INV-4`) needs a trust manager of its own. `SetJavaScriptEnabled` is suppressed on the function in `MarkdownView.kt` that creates the web view, because S-14 needs the bundled script (`M-5`, `INV-7`).
 
 **GitHub Actions** (`check.yml`) runs `scripts/check.sh` and `G-6` on every push, on `ubuntu-latest`, with Node installed. The upstream binary comes from the fetch script. The fork binary is copied out of the public image `ghcr.io/azraftaohid/miniserve:v0.35.0-azraftaohid.5`. Its arm64 binary runs on this machine **[tested]**, and the owner runs the amd64 image on Ubuntu Server. Device tests are started by hand on the attached emulators, because Robolectric does not run on this machine (audit Section 1.4).
 

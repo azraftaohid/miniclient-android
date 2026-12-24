@@ -119,6 +119,11 @@ sealed interface ServerError {
         override val message get() = "This file is not text, so it cannot be shown here."
     }
 
+    /** The server sent something else for an image in a document. */
+    data object NotAnImage : ServerError {
+        override val message get() = "This is not an image."
+    }
+
     data class TooLarge(val limitBytes: Long) : ServerError {
         override val message get() = "This is larger than the limit of ${FileTypes.formatBytes(limitBytes)}."
     }

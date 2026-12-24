@@ -118,6 +118,16 @@ class MiniserveApi(
         }
     }
 
+    /** Like [readFile], but fails with [ServerError.NotAnImage] before reading anything else. */
+    suspend fun readImage(file: RemotePath, limitBytes: Long): FileContent {
+        val url = urlOf(root.segments + file.segments)
+        return send(fileRequest(url).build()) { response ->
+            response.throwIfNotFile(url)
+            response.throwIfNotImage()
+            FileContent(response.fileInfo(), response.body.readAtMost(limitBytes))
+        }
+    }
+
     /**
      * Writes a whole file to [target], which is not closed. Fails with [ServerError.TooLarge] as soon as the file
      * exceeds [limitBytes], and with [ServerError.CannotStore] if writing fails.

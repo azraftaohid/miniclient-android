@@ -29,19 +29,25 @@ import me.azraftaohid.miniclient.files.RemoteFileInfo
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.storage.SettingsStore
+import me.azraftaohid.miniclient.ui.markdown.MarkdownSource
 
 internal sealed interface ViewerContent
 
 /**
  * @property tokens what to color, in order. Empty until they are found, and for long texts.
  * @property isEditable false if the text is not UTF-8 (`A-6`)
+ * @property markdown null for anything but Markdown
  */
 internal class TextContent(
     val rows: TextRows,
     val language: String,
     val isEditable: Boolean,
+    val markdown: MarkdownContent? = null,
     val tokens: List<Token> = emptyList(),
 ) : ViewerContent
+
+/** @property isTooLarge whether only the source can be shown (`A-5`, `VIEW-09`) */
+internal class MarkdownContent(val source: MarkdownSource, val isTooLarge: Boolean)
 
 internal class ImageContent(val image: Bitmap) : ViewerContent
 
@@ -84,6 +90,9 @@ internal class FindState(
     val jumps: Int = 0,
 )
 
+/** How a Markdown file is shown. */
+internal enum class MarkdownTab { RENDERED, SOURCE }
+
 /** Where the file's link goes. */
 internal enum class LinkTarget { SHARE, BROWSER }
 
@@ -101,6 +110,7 @@ internal data class ViewerFailure(val error: ServerError, val address: ServerAdd
  * @property progress how much of a PDF has arrived. Other files are small, or are not loaded.
  * @property wordWrap null until the setting has been read. Changing it here does not change the setting.
  * @property find null while the find bar is closed
+ * @property tab matters only for Markdown
  * @property link null unless the user has just asked for the link
  */
 internal data class ViewerState(
@@ -113,8 +123,13 @@ internal data class ViewerState(
     val wordWrap: Boolean? = null,
     val lineNumbers: Boolean = true,
     val find: FindState? = null,
+    val tab: MarkdownTab = MarkdownTab.RENDERED,
     val link: LinkRequest? = null,
-)
+) {
+    /** Whether the text itself is on the screen, and can be searched and wrapped. */
+    val isTextShown: Boolean
+        get() = content is TextContent && (content.markdown == null || tab == MarkdownTab.SOURCE)
+}
 
 /**
  * One open file. It is read once, when this is created, and not again after a rotation (`INV-23`).
@@ -201,8 +216,8 @@ internal class ViewerViewModel(
         }
         try {
             when (kind) {
-                // S-14 renders Markdown.
-                ViewerKind.TEXT, ViewerKind.MARKDOWN -> loadText(info)
+                ViewerKind.TEXT -> loadText(info, isMarkdown = false)
+                ViewerKind.MARKDOWN -> loadText(info, isMarkdown = true)
                 ViewerKind.IMAGE -> loadImage(info)
                 ViewerKind.PDF -> loadPdf(info)
                 // S-26 plays audio and video.
@@ -215,14 +230,22 @@ internal class ViewerViewModel(
         }
     }
 
-    private suspend fun loadText(info: RemoteFileInfo) {
+    private suspend fun loadText(info: RemoteFileInfo, isMarkdown: Boolean) {
         val file = files.readText(serverId, path)
         val language = FileTypes.language(info.name, info.contentType)
         val rows = withContext(Dispatchers.Default) { TextRows(file.text) }
-        show { it.copy(content = TextContent(rows, language, file.isEditable)) }
+        val markdown = if (isMarkdown) {
+            MarkdownContent(MarkdownSource(files, serverId, path), isTooLarge = file.size > Limits.RENDER_MARKDOWN)
+        } else {
+            null
+        }
+        show {
+            val tab = if (markdown?.isTooLarge == true) MarkdownTab.SOURCE else it.tab
+            it.copy(content = TextContent(rows, language, file.isEditable, markdown), tab = tab)
+        }
         // The text is readable before it has its colors.
         val tokens = withContext(Dispatchers.Default) { SyntaxHighlighter.tokens(file.text, language) }
-        show { it.copy(content = TextContent(rows, language, file.isEditable, tokens)) }
+        show { it.copy(content = TextContent(rows, language, file.isEditable, markdown, tokens)) }
     }
 
     private suspend fun loadImage(info: RemoteFileInfo) {
@@ -270,6 +293,11 @@ internal class ViewerViewModel(
     )
 
     fun toggleWordWrap() = current.update { it.copy(wordWrap = it.wordWrap != true) }
+
+    fun selectTab(tab: MarkdownTab) {
+        if (tab == MarkdownTab.RENDERED) closeFind()
+        current.update { it.copy(tab = tab) }
+    }
 
     // Finding text
 

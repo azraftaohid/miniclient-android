@@ -59,6 +59,7 @@ import me.azraftaohid.miniclient.ui.settings.SettingsScreen
 import me.azraftaohid.miniclient.ui.settings.SettingsViewModel
 import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 import me.azraftaohid.miniclient.ui.transfers.TransfersScreen
+import me.azraftaohid.miniclient.ui.viewer.DocumentLinks
 import me.azraftaohid.miniclient.ui.viewer.ViewerScreen
 import me.azraftaohid.miniclient.ui.viewer.ViewerViewModel
 
@@ -184,7 +185,14 @@ private fun Screens(
             val viewModel = viewModel {
                 ViewerViewModel(route.serverId, route.path, graph.files, graph.previews, graph.servers, graph.settings)
             }
-            ViewerScreen(viewModel, onBack = { navController.ifCurrent(entry) { navController.popBackStack() } })
+            val links = remember(navController, entry) {
+                val open = { target: Route -> navController.ifCurrent(entry) { navController.navigate(target) } }
+                DocumentLinks(
+                    openFile = { open(ViewerRoute(route.serverId, it)) },
+                    openFolder = { open(BrowseRoute(route.serverId, it)) },
+                )
+            }
+            ViewerScreen(viewModel, onBack = { navController.ifCurrent(entry) { navController.popBackStack() } }, links)
         }
         composable<TransfersRoute> { TransfersScreen() }
         composable<SettingsRoute> { SettingsScreen(viewModel { SettingsViewModel(graph.settings, graph.servers) }) }

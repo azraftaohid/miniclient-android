@@ -5,6 +5,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -35,19 +38,28 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import me.azraftaohid.miniclient.core.FileTypes
+import me.azraftaohid.miniclient.core.Limits
+import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
 import me.azraftaohid.miniclient.ui.common.rememberBrowser
+import me.azraftaohid.miniclient.ui.markdown.MarkdownView
+
+/** What links in a document can open. */
+internal class DocumentLinks(val openFile: (RemotePath) -> Unit, val openFolder: (RemotePath) -> Unit)
 
 /**
  * Shows one file.
  *
+ * @param links for Markdown
  * @param onDownload null until the app can download files (S-21)
  */
 @Composable
 internal fun ViewerScreen(
     viewModel: ViewerViewModel,
     onBack: () -> Unit,
+    links: DocumentLinks,
     modifier: Modifier = Modifier,
     onDownload: (() -> Unit)? = null,
 ) {
@@ -64,7 +76,7 @@ internal fun ViewerScreen(
             if (state.isClosed) {
                 EmptyState("Server deleted", "This file was on a server that you have deleted.")
             } else {
-                Content(state, viewModel, onDownload)
+                Content(state, viewModel, links, onDownload)
             }
             state.failure?.let {
                 // The folder screen can update the address and ask for a password.
@@ -81,10 +93,19 @@ internal fun ViewerScreen(
 }
 
 @Composable
-private fun Content(state: ViewerState, viewModel: ViewerViewModel, onDownload: (() -> Unit)?) {
+private fun Content(
+    state: ViewerState,
+    viewModel: ViewerViewModel,
+    links: DocumentLinks,
+    onDownload: (() -> Unit)?,
+) {
     when (val content = state.content) {
         null -> Unit
-        is TextContent -> state.wordWrap?.let { TextFileView(content, it, state.lineNumbers, state.find, viewModel) }
+        is TextContent -> if (content.markdown == null) {
+            Source(state, content, viewModel)
+        } else {
+            MarkdownTabs(state, content, content.markdown, viewModel, links)
+        }
         is ImageContent ->
             ZoomableImage(remember(content) { content.image.asImageBitmap() }, state.name, background = Color.Black)
         is PdfContent -> PdfView(content.pages)
@@ -92,6 +113,44 @@ private fun Content(state: ViewerState, viewModel: ViewerViewModel, onDownload: 
             state.name, content, isOpening = state.link != null, viewModel::acceptOffer,
             onOpenInBrowser = { viewModel.requestLink(LinkTarget.BROWSER) }, onDownload,
         )
+    }
+}
+
+@Composable
+private fun Source(state: ViewerState, content: TextContent, viewModel: ViewerViewModel) {
+    state.wordWrap?.let { TextFileView(content, it, state.lineNumbers, state.find, viewModel) }
+}
+
+@Composable
+private fun MarkdownTabs(
+    state: ViewerState,
+    content: TextContent,
+    markdown: MarkdownContent,
+    viewModel: ViewerViewModel,
+    links: DocumentLinks,
+) {
+    Column(Modifier.fillMaxSize()) {
+        PrimaryTabRow(state.tab.ordinal) {
+            MarkdownTab.entries.forEach { tab ->
+                Tab(
+                    selected = tab == state.tab,
+                    onClick = { viewModel.selectTab(tab) },
+                    modifier = Modifier.testTag("viewer_tab_${tab.name.lowercase()}"),
+                    text = { Text(if (tab == MarkdownTab.RENDERED) "Rendered" else "Source") },
+                )
+            }
+        }
+        when {
+            state.tab == MarkdownTab.SOURCE -> Source(state, content, viewModel)
+            markdown.isTooLarge -> EmptyState(
+                "Too large to render",
+                "Documents of more than ${FileTypes.formatBytes(Limits.RENDER_MARKDOWN)} are shown only as source.",
+                Modifier.testTag("markdown_too_large"),
+            )
+            else -> MarkdownView(
+                content.rows.text, markdown.source, links.openFile, links.openFolder, Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
@@ -107,7 +166,7 @@ private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack:
             }
         },
         actions = {
-            if (state.content is TextContent) {
+            if (state.isTextShown) {
                 IconButton(viewModel::openFind, Modifier.testTag("viewer_find")) {
                     Icon(Icons.Filled.Search, contentDescription = "Find in this file")
                 }

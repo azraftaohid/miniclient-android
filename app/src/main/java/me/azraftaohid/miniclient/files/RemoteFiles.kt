@@ -2,6 +2,7 @@ package me.azraftaohid.miniclient.files
 
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -24,11 +25,14 @@ import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.core.TextDocument
+import me.azraftaohid.miniclient.core.TypedAddress
+import me.azraftaohid.miniclient.protocol.FileContent
 import me.azraftaohid.miniclient.protocol.HttpClients
 import me.azraftaohid.miniclient.protocol.Listing
 import me.azraftaohid.miniclient.protocol.ListingEntry
 import me.azraftaohid.miniclient.protocol.MiniserveApi
 import me.azraftaohid.miniclient.protocol.ServerPage
+import me.azraftaohid.miniclient.protocol.readExternalImage
 import me.azraftaohid.miniclient.servers.PasswordStore
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.servers.ServerStore
@@ -94,8 +98,22 @@ data class RemoteFileInfo(val name: String, val contentType: String?, val size: 
  *
  * @property isEditable whether an editor could write the text back without changing anything else (`A-6`, `INV-10`).
  *   If false, some characters can look different from what the author typed.
+ * @property size in bytes, as the file is stored
  */
-class RemoteText(val text: String, val isEditable: Boolean)
+class RemoteText(val text: String, val isEditable: Boolean, val size: Long)
+
+/** Where a link in a document leads. */
+sealed interface RemoteLink {
+    data class File(val path: RemotePath) : RemoteLink
+
+    data class Folder(val path: RemotePath) : RemoteLink
+
+    /** Not below the root of the document's server. */
+    data class External(val url: String) : RemoteLink
+}
+
+/** @property mimeType always one for images, without parameters */
+class RemoteImage(val bytes: ByteArray, val mimeType: String)
 
 /**
  * The only way for screens to read or change what is on a server (Blueprint section 3.2). Paths are relative
@@ -223,8 +241,51 @@ class RemoteFiles(
             val entries = (page as? RemotePage.Folder)?.entries.orEmpty()
             entries.find { it.name == file.name && !it.isFolder }?.let { return it.link }
         }
+        return documentUrl(serverId, file)
+    }
+
+    /**
+     * The address of [file] on its own server, without any password (`INV-1`). Relative links in it start there.
+     *
+     * @param file as in [fileInfo]
+     */
+    suspend fun documentUrl(serverId: String, file: RemotePath): String {
         val server = find(serverId)
         return server.address.copy(path = RemotePath(findRootOf(file, server).segments + file.segments)).url
+    }
+
+    /** Finds out where an absolute web address leads. Asks the server only if it is one of its own (`B-22`). */
+    suspend fun resolveLink(serverId: String, url: String): RemoteLink {
+        val server = find(serverId)
+        val path = pathOf(url, server) ?: return RemoteLink.External(url)
+        val isFolder = path.isRoot || apiFor(server, findRoot(server)).isFolder(path)
+        return if (isFolder) RemoteLink.Folder(path) else RemoteLink.File(path)
+    }
+
+    /**
+     * Reads an image that a document refers to, if it is on the document's own server. It is never written to
+     * the phone (`SEC-04`).
+     *
+     * @return null if the image is somewhere else. Then nothing was requested (`A-4`).
+     */
+    suspend fun readLinkedImage(serverId: String, url: String): RemoteImage? {
+        val server = find(serverId)
+        val path = pathOf(url, server) ?: return null
+        return apiFor(server, findRoot(server)).readImage(path, Limits.LOAD_IMAGE).toRemoteImage()
+    }
+
+    /** Reads an image from any other site, without a password. The user must have asked for it (`A-4`). */
+    suspend fun readExternalImage(url: String): RemoteImage =
+        clients.readExternalImage(url, Limits.LOAD_IMAGE).toRemoteImage()
+
+    /** Where [url] is below the root of [server], or null if it is not. */
+    private suspend fun pathOf(url: String, server: ServerProfile): RemotePath? {
+        val typed = TypedAddress.parseOrNull(url) ?: return null
+        val address = typed.withScheme(typed.scheme ?: return null)
+        if (address.copy(path = server.address.path) != server.address) return null
+        val root = findRoot(server).segments
+        val segments = address.path.segments
+        return if (segments.take(root.size) == root) RemotePath(segments.drop(root.size)) else null
     }
 
     /** Creates the folder [name] in [parent]. Fails with [ServerError.NameTaken] if it exists (`B-18`). */
@@ -340,11 +401,14 @@ class RemoteFiles(
     }
 }
 
+private fun FileContent.toRemoteImage() =
+    RemoteImage(bytes, info.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT))
+
 private fun decodeText(bytes: ByteArray): RemoteText {
-    TextDocument.decodeOrNull(bytes)?.let { return RemoteText(it.text, isEditable = true) }
+    TextDocument.decodeOrNull(bytes)?.let { return RemoteText(it.text, isEditable = true, bytes.size.toLong()) }
     if (0.toByte() in bytes) throw ServerException(ServerError.NotText)
     // Any byte is a character here, so nothing is left out.
-    return RemoteText(bytes.toString(Charsets.ISO_8859_1), isEditable = false)
+    return RemoteText(bytes.toString(Charsets.ISO_8859_1), isEditable = false, bytes.size.toLong())
 }
 
 /** @param address where the page was found */

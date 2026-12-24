@@ -5,6 +5,7 @@ import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.Scheme
 import me.azraftaohid.miniclient.core.ServerError
 import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
@@ -98,5 +99,12 @@ class RedirectRulesTest {
         http.enqueue(redirect("/pre/other.txt"))
         http.enqueue(file("other"))
         assertEquals(ServerError.NotAFile, readError(http))
+    }
+
+    @Test
+    fun `an external image never moves from HTTPS to HTTP`() {
+        val image = "https://example.org/a.png".toHttpUrl()
+        assertEquals(ServerError.RedirectsToHttp, serverErrorOf { image.follow("http://example.org/a.png") })
+        assertEquals("https://cdn.example.org/b.png", image.follow("https://me:secret@cdn.example.org/b.png").toString())
     }
 }
