@@ -1,5 +1,7 @@
 package me.azraftaohid.miniclient.ui.editor
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -149,6 +151,7 @@ internal fun EditorLaunchDialogs(launcher: EditorLauncher, onOpen: (draftId: Str
                     } else {
                         "This phone has unsaved changes to \"${shown.name}\"."
                     },
+                    Modifier.verticalScroll(rememberScrollState()),
                 )
             },
             confirmButton = {

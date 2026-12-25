@@ -78,7 +78,8 @@ internal fun BrowseTopBar(state: BrowseState, viewModel: BrowseViewModel, onOpen
         actions = {
             if (!state.isClosed) {
                 IconButton(viewModel::toggleFilter, Modifier.testTag("filter_toggle")) {
-                    Icon(Icons.Filled.Search, contentDescription = "Filter this folder")
+                    val label = if (state.filter == null) "Filter this folder" else "Close the filter"
+                    Icon(Icons.Filled.Search, contentDescription = label)
                 }
                 state.sorting?.let { SortMenu(it, viewModel::setSorting) }
                 IconButton(viewModel::refresh, Modifier.testTag("browse_refresh")) {

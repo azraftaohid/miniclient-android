@@ -70,7 +70,7 @@ internal fun EntryRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .clickable(onClickLabel = "Open", onClick = onClick)
                 .heightIn(min = 64.dp)
                 .padding(start = 14.dp, top = 11.dp, end = 6.dp, bottom = 11.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

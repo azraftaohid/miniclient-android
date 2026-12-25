@@ -37,7 +37,7 @@ internal fun NewFolderDialog(action: FolderAction.NewFolder, onCreate: (String) 
         onDismissRequest = onDismiss,
         title = { Text("New folder") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

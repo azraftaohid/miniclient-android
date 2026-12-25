@@ -40,6 +40,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -157,7 +159,7 @@ private fun ServerCard(
         onClick = { viewModel.openServer(server.id) },
         enabled = !isConnecting,
         shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().testTag("server_card"),
+        modifier = Modifier.fillMaxWidth().semantics { onClick(label = "Open", action = null) }.testTag("server_card"),
     ) {
         Column(Modifier.padding(start = 18.dp, top = 10.dp, end = 8.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

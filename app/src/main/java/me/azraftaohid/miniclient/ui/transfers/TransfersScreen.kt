@@ -64,7 +64,8 @@ internal fun TransfersScreen(viewModel: TransfersViewModel, modifier: Modifier =
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("Transfers") },
+                // With a large font, the buttons need most of the bar.
+                title = { Text("Transfers", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 actions = {
                     if (state.hasUnfinished) {

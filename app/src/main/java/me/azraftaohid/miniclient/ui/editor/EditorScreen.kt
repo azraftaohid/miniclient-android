@@ -5,14 +5,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
@@ -341,14 +344,17 @@ private fun LoadFailure(failure: EditorContent.Failed, onRetry: () -> Unit) {
         EmptyState("This draft cannot be opened", failure.error.message)
     } else {
         // The folder screen can update the address and ask for a password.
-        ServerErrorCard(failure.error, failure.address, onUpdate = null, Modifier.padding(16.dp), onRetry)
+        ServerErrorCard(
+            failure.error, failure.address, onUpdate = null,
+            Modifier.verticalScroll(rememberScrollState()).padding(16.dp), onRetry,
+        )
     }
 }
 
 @Composable
 private fun ReadOnlyExplanation(content: EditorContent.ReadOnly, onView: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(32.dp).testTag("editor_read_only"),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp).testTag("editor_read_only"),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -371,13 +377,14 @@ private fun LeaveDialog(name: String, question: LeaveQuestion, viewModel: Editor
                     question.canDiscard -> "\"$name\" has unsaved changes. You can keep them on this phone as a draft."
                     else -> "\"$name\" is not completely saved yet. The draft on this phone is needed to finish it."
                 },
+                Modifier.verticalScroll(rememberScrollState()),
             )
         },
         confirmButton = {
             TextButton({ viewModel.save(thenLeave = true) }, Modifier.testTag("leave_save")) { Text("Save") }
         },
         dismissButton = {
-            Row {
+            FlowRow(horizontalArrangement = Arrangement.End) {
                 if (question.canDiscard) {
                     TextButton(viewModel::discard, Modifier.testTag("leave_discard")) {
                         Text("Discard", color = MaterialTheme.colorScheme.error)

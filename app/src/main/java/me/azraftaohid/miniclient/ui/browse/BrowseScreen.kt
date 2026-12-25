@@ -146,7 +146,9 @@ private fun Content(
             state.failure?.let {
                 ServerErrorCard(
                     it.error, it.address, viewModel::updateToHttps,
-                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp), onRetry = viewModel::refresh,
+                    // With a large font, the card can be higher than the screen.
+                    Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                    onRetry = viewModel::refresh,
                 )
             }
             when (val page = state.page) {

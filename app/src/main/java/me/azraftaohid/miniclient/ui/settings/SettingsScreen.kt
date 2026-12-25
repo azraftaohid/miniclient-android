@@ -1,5 +1,6 @@
 package me.azraftaohid.miniclient.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,14 +10,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -44,15 +49,20 @@ import me.azraftaohid.miniclient.ui.common.labelFor
 import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, modifier: Modifier = Modifier) {
+fun SettingsScreen(viewModel: SettingsViewModel, onOpenLicenses: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     TabScreen("Settings", modifier) { padding ->
-        state?.let { SettingsList(it, viewModel, Modifier.padding(padding)) }
+        state?.let { SettingsList(it, viewModel, onOpenLicenses, Modifier.padding(padding)) }
     }
 }
 
 @Composable
-private fun SettingsList(state: SettingsState, viewModel: SettingsViewModel, modifier: Modifier = Modifier) {
+private fun SettingsList(
+    state: SettingsState,
+    viewModel: SettingsViewModel,
+    onOpenLicenses: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val settings = state.settings
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -113,6 +123,7 @@ private fun SettingsList(state: SettingsState, viewModel: SettingsViewModel, mod
                     )
                 }
             }
+            item { Section("About") { LinkRow("Open source licenses", onOpenLicenses, "open_licenses") } }
         }
     }
 }
@@ -157,7 +168,8 @@ private fun StartupServers(servers: List<ServerProfile>, selectedId: String?, on
                     server.address.url,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    // With large text, one line has no room for the port.
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -208,6 +220,7 @@ private fun SwitchRow(title: String, text: String, isOn: Boolean, onChange: (Boo
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .toggleable(isOn, role = Role.Switch, onValueChange = onChange)
             .testTag(tag),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -222,6 +235,32 @@ private fun SwitchRow(title: String, text: String, isOn: Boolean, onChange: (Boo
             )
         }
         Switch(isOn, onCheckedChange = null)
+    }
+}
+
+/** Opens another page. */
+@Composable
+private fun LinkRow(title: String, onClick: () -> Unit, tag: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

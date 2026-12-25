@@ -35,9 +35,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,6 +68,8 @@ import me.azraftaohid.miniclient.ui.editor.InterruptedSaveDialog
 import me.azraftaohid.miniclient.ui.editor.RecoveryViewModel
 import me.azraftaohid.miniclient.ui.servers.ServersScreen
 import me.azraftaohid.miniclient.ui.servers.ServersViewModel
+import me.azraftaohid.miniclient.ui.settings.LicensesScreen
+import me.azraftaohid.miniclient.ui.settings.LicensesViewModel
 import me.azraftaohid.miniclient.ui.settings.SettingsScreen
 import me.azraftaohid.miniclient.ui.settings.SettingsViewModel
 import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
@@ -118,6 +122,10 @@ data object TransfersRoute : Route
 @Serializable
 data object SettingsRoute : Route
 
+/** The open source licenses, in the history of the Settings tab. */
+@Serializable
+data object LicensesRoute : Route
+
 private enum class Tab(val label: String, val icon: ImageVector, val route: Route, val tag: String) {
     SERVERS("Servers", Icons.Filled.CloudQueue, ServersRoute, "nav_servers"),
     BROWSE("Browse", Icons.Filled.FolderOpen, BrowseRoute(), "nav_browse"),
@@ -139,12 +147,19 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
     val navController = rememberNavController()
     val entry by navController.currentBackStackEntryAsState()
     val selected = entry?.destination?.let { screen ->
-        if (screen.hasRoute<ViewerRoute>() || screen.hasRoute<EditorRoute>()) Tab.BROWSE else Tab.entries.find { screen.hasRoute(it.route::class) }
+        when {
+            screen.hasRoute<ViewerRoute>() || screen.hasRoute<EditorRoute>() -> Tab.BROWSE
+            screen.hasRoute<LicensesRoute>() -> Tab.SETTINGS
+            else -> Tab.entries.find { screen.hasRoute(it.route::class) }
+        }
     }
     val scrollToTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val select = { tab: Tab ->
         when {
+            // Opening the tab would restore its history, and so this page again.
+            tab == Tab.SETTINGS && entry?.destination?.hasRoute<LicensesRoute>() == true ->
+                navController.popBackStack(SettingsRoute, inclusive = false)
             tab != Tab.BROWSE || selected != Tab.BROWSE -> navController.open(tab)
             // Closes the editor, which first asks about unsaved changes.
             entry?.destination?.hasRoute<EditorRoute>() == true -> back?.onBackPressed()
@@ -253,7 +268,20 @@ private fun Screens(
             )
         }
         composable<TransfersRoute> { TransfersScreen(viewModel { TransfersViewModel(graph.transfers, graph.servers) }) }
-        composable<SettingsRoute> { SettingsScreen(viewModel { SettingsViewModel(graph.settings, graph.servers) }) }
+        composable<SettingsRoute> { entry ->
+            SettingsScreen(
+                viewModel { SettingsViewModel(graph.settings, graph.servers) },
+                onOpenLicenses = { navController.ifCurrent(entry) { navController.navigate(LicensesRoute) } },
+            )
+        }
+        composable<LicensesRoute> { entry ->
+            // Not the activity's own, because the ViewModel lives longer.
+            val assets = LocalContext.current.applicationContext.assets
+            LicensesScreen(
+                viewModel { LicensesViewModel(assets::open) },
+                onBack = { navController.ifCurrent(entry) { navController.popBackStack() } },
+            )
+        }
     }
 
     // After a rotation or a restart by Android, the history already says what was open.
@@ -348,6 +376,10 @@ private fun TabIcon(tab: Tab, unfinished: Int) {
     }
 }
 
+/** With a large font, a label can be wider than its tab. It would then break inside the word. */
+@Composable
+private fun TabLabel(tab: Tab) = Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
 @Composable
 private fun TabBar(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
     NavigationBar(Modifier.testTag("nav_bar")) {
@@ -356,7 +388,7 @@ private fun TabBar(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
                 selected = tab == selected,
                 onClick = { onSelect(tab) },
                 icon = { TabIcon(tab, unfinished) },
-                label = { Text(tab.label) },
+                label = { TabLabel(tab) },
                 modifier = Modifier.testTag(tab.tag),
             )
         }
@@ -371,7 +403,7 @@ private fun TabRail(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
                 selected = tab == selected,
                 onClick = { onSelect(tab) },
                 icon = { TabIcon(tab, unfinished) },
-                label = { Text(tab.label) },
+                label = { TabLabel(tab) },
                 modifier = Modifier.testTag(tab.tag),
             )
         }

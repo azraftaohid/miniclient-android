@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.WrapText
@@ -93,7 +95,10 @@ internal fun ViewerScreen(
             }
             state.failure?.let {
                 // The folder screen can update the address and ask for a password.
-                ServerErrorCard(it.error, it.address, onUpdate = null, Modifier.padding(16.dp), onRetry = viewModel::load)
+                ServerErrorCard(
+                    it.error, it.address, onUpdate = null,
+                    Modifier.verticalScroll(rememberScrollState()).padding(16.dp), onRetry = viewModel::load,
+                )
             }
             val progress = state.progress
             if (progress != null) {

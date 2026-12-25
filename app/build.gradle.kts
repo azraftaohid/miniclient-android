@@ -86,6 +86,16 @@ tasks.withType<Test>().configureEach {
   inputs.dir(layout.projectDirectory.dir("src/main/res/xml"))
     .withPropertyName("xmlResources")
     .withPathSensitivity(PathSensitivity.RELATIVE)
+  // LicenseListTest compares the licenses page with the dependencies, the assets and the fonts.
+  inputs.files("build.gradle.kts", "../gradle/libs.versions.toml")
+    .withPropertyName("dependencyDeclarations")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
+  inputs.dir(layout.projectDirectory.dir("src/main/assets"))
+    .withPropertyName("assets")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
+  inputs.dir(layout.projectDirectory.dir("src/main/res/font"))
+    .withPropertyName("fonts")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 dependencies {

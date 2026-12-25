@@ -59,6 +59,7 @@ private fun PublicHttpDialog(address: ServerAddress, onAccept: () -> Unit, onDis
             Text(
                 "${address.url} is on the public internet and does not use HTTPS. Others on the way can read and " +
                     "change everything you send and receive, including your password.",
+                Modifier.verticalScroll(rememberScrollState()),
             )
         },
         confirmButton = { TextButton(onAccept) { Text("Use without HTTPS") } },
@@ -148,7 +149,7 @@ internal fun DeleteServerDialog(
         onDismissRequest = onDismiss,
         title = { Text("Delete \"${server.name}\"?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("The address and password are removed from this phone. Files on the server stay as they are.")
                 Text(belongings.describe())
             }

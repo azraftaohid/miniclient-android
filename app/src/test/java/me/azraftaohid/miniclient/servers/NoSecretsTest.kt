@@ -5,12 +5,18 @@ import java.util.Base64
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.elementDescriptors
 import kotlinx.serialization.descriptors.elementNames
+import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.ServerError
+import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.core.TextDocument
 import me.azraftaohid.miniclient.core.TypedAddress
 import me.azraftaohid.miniclient.editing.Draft
 import me.azraftaohid.miniclient.editing.DraftStore
+import me.azraftaohid.miniclient.files.RemoteFiles
+import me.azraftaohid.miniclient.files.RemotePage
+import me.azraftaohid.miniclient.protocol.HttpClients
+import me.azraftaohid.miniclient.protocol.address
 import me.azraftaohid.miniclient.storage.SecretBox
 import me.azraftaohid.miniclient.storage.Settings
 import me.azraftaohid.miniclient.storage.SettingsStore
@@ -27,10 +33,16 @@ import me.azraftaohid.miniclient.transfers.UploadAttempt
 import me.azraftaohid.miniclient.transfers.UploadDetails
 import me.azraftaohid.miniclient.ui.BrowseRoute
 import me.azraftaohid.miniclient.ui.EditorRoute
+import me.azraftaohid.miniclient.ui.LicensesRoute
 import me.azraftaohid.miniclient.ui.ServersRoute
 import me.azraftaohid.miniclient.ui.SettingsRoute
 import me.azraftaohid.miniclient.ui.TransfersRoute
 import me.azraftaohid.miniclient.ui.ViewerRoute
+import me.azraftaohid.miniclient.ui.browse.pageWithRows
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.Credentials
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -59,6 +71,7 @@ class NoSecretsTest {
         EditorRoute.serializer(),
         TransfersRoute.serializer(),
         SettingsRoute.serializer(),
+        LicensesRoute.serializer(),
     ).map { it.descriptor }
 
     private fun reachable(from: List<SerialDescriptor>): Map<String, SerialDescriptor> {
@@ -93,6 +106,48 @@ class NoSecretsTest {
         assertTrue("$declared", "ServerProfile" in declared)
         val checked = reachable(roots).keys.map { it.substringAfterLast('.') }
         assertEquals("Add these to the roots", emptyList<String>(), declared - checked.toSet())
+    }
+
+    /** Android saves routes to the disk, so a new property has to be an ID or a path (Blueprint section 4.2). */
+    @Test
+    fun `routes carry only server IDs, paths and draft IDs`() {
+        val routes = roots.filter { it.serialName.substringAfterLast('.').endsWith("Route") }
+        assertEquals(7, routes.size)
+        assertEquals(setOf("serverId", "folder", "file", "draftId"), routes.flatMap { it.elementNames }.toSet())
+    }
+
+    /** What is copied, shared, opened in a browser or given to the media player (`N-8`). */
+    @Test
+    fun `no link contains the password`() {
+        val key = newKey()
+        MockWebServer().use { server ->
+            val link = "//me:S3cret@files.example/a.txt"
+            val row = """<tr class="entry-type-file"><td><a class="file" href="$link">a.txt</a></td></tr>"""
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = pageWithRows(row)
+            }
+            server.start()
+            val links = withStores { scope ->
+                val servers = ServerStore(folder.root, folder.root, scope)
+                val passwords = PasswordStore(folder.root, SecretBox { key }, scope)
+                servers.save(ServerProfile("a", "NAS", server.address(), "me", createdAt = 1))
+                passwords.save("a", "S3cret")
+                val files = RemoteFiles(servers, passwords, HttpClients())
+                val listed = RemotePath(listOf("a.txt"))
+                val unlisted = RemotePath(listOf("b.txt"))
+                (files.open("a", null, Sorting()) as RemotePage.Folder).entries.map { it.link } + listOf(
+                    files.linkTo("a", listed),
+                    files.linkTo("a", unlisted),
+                    files.documentUrl("a", listed),
+                    files.transferApi("a", listed, isFolder = false).streamFile(listed).url,
+                )
+            }
+            val external = "http://files.example/a.txt"
+            val own = server.address().url
+            assertEquals(listOf(external, external, "${own}b.txt", "${own}a.txt", "${own}a.txt?download=true"), links)
+            // Otherwise this test would prove nothing.
+            assertEquals(Credentials.basic("me", "S3cret"), server.takeRequest().headers["Authorization"])
+        }
     }
 
     @Test
