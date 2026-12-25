@@ -1,10 +1,11 @@
 package me.azraftaohid.miniclient.editing
 
-import java.security.SecureRandom
+import java.util.UUID
 import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
+import me.azraftaohid.miniclient.core.extensionOf
 import me.azraftaohid.miniclient.editing.SaveResult.SaveAsOnly.Reason
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.files.RemotePage
@@ -18,13 +19,13 @@ import me.azraftaohid.miniclient.files.RemotePage
  * nothing about the last request, so what the server holds decides, and not only the recorded step.
  *
  * @param clock in milliseconds since 1970
- * @param newToken gives the random part of a copy's name
+ * @param newCopyName gives the name of a copy, without an extension: a random UUID (version 4)
  */
 internal class GuardedReplace(
     private val drafts: DraftStore,
     private val files: RemoteFiles,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val newToken: () -> String = ::randomToken,
+    private val newCopyName: () -> String = { UUID.randomUUID().toString() },
 ) {
     /** Carries out the replace that the user confirmed with [question]. [bytes] is the new text. */
     suspend fun start(draft: Draft, bytes: ByteArray, question: SaveResult.NeedsGuardedReplace): SaveResult {
@@ -61,9 +62,16 @@ internal class GuardedReplace(
         return Attempt(draft, progress, draft.document.encode(), isSettling)
     }
 
-    /** The result never starts with a dot, and keeps the extension, because servers can filter names by both. */
-    private fun newCopyOf(target: RemotePath): RemotePath =
-        folderOf(target).child("miniclient-${newToken()}-${target.segments.last()}")
+    /**
+     * The result never starts with a dot, and keeps the extension, because servers can filter names by both. Without
+     * the rest of the original name, it fits for every file, unless the extension alone is too long. Then it has none.
+     */
+    private fun newCopyOf(target: RemotePath): RemotePath {
+        val name = newCopyName()
+        val withExtension = name + extensionOf(target.segments.last())
+        val fits = withExtension.encodeToByteArray().size <= LONGEST_NAME
+        return folderOf(target).child(if (fits) withExtension else name)
+    }
 
     /** What became of the copy when the app wanted to remove it. */
     private enum class CopyState {
@@ -534,8 +542,7 @@ internal class GuardedReplace(
     }
 
     private companion object {
-        val random = SecureRandom()
-
-        fun randomToken(): String = "%08x".format(random.nextInt())
+        /** What common file systems allow, in bytes. */
+        const val LONGEST_NAME = 255
     }
 }

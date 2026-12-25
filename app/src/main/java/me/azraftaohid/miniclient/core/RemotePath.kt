@@ -79,6 +79,9 @@ fun isRenamedUploadName(candidate: String, name: String): Boolean {
     return number > 0 && candidate == renamedUploadName(name, number)
 }
 
+/** The end of [name] from its last dot on, or nothing if it has no extension. A name such as `.gitignore` has none. */
+fun extensionOf(name: String): String = name.substring(startOfExtension(name))
+
 /** The position of the last dot, or the end of the name. A dot at the start does not begin an extension. */
 private fun startOfExtension(name: String): Int = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
 

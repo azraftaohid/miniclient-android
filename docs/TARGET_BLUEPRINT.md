@@ -292,7 +292,13 @@ Without delete permission, only **Keep both** is offered. If the user already co
 
 #### Guarded replace
 
-The user confirms first (`OD-6`, `A-2`). The temporary name is `miniclient-<8 hex digits>-<full original name>`, for example `miniclient-1f2e3d4c-notes.md` or `miniclient-1f2e3d4c-.gitignore`. This one rule works for every name, with or without an extension or a leading dot. The result never starts with a dot, which miniserve would reject without `-H`, and it keeps the extension that server filters look at.
+The user confirms first (`OD-6`, `A-2`). The temporary name is a random UUID (version 4), followed by the extension of the original name:
+
+- **With an extension:** `<uuid><extension>`, for example `1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9.md` for `notes.md`. The extension begins at the last dot, as in `B-25`. It is kept because server filters such as `--ignore-file` look at it.
+- **Without an extension:** only `<uuid>`, for example for `Makefile`. A dot at the start does not begin an extension, so this also applies to `.gitignore`.
+- **With an extension over 219 bytes:** only `<uuid>`, because common file systems allow 255 bytes for a name and the UUID takes 36.
+
+So every file whose own name fits can be replaced. The result never starts with a dot, which miniserve would reject without `-H`. It does not show the original name. The draft on the phone records the exact temporary path before step 1, and recovery and the message about a leftover file use that.
 
 | Step | Action | Server holds afterwards | If the app stops here |
 | :-: | :--- | :--- | :--- |

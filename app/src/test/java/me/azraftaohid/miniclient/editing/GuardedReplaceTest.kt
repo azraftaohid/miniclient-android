@@ -81,7 +81,7 @@ class GuardedReplaceTest {
     }
 
     /** Names a copy with a temporary name `copy`, because the name is random. */
-    private fun String.plain() = replace(Regex("""miniclient-[0-9a-f]{8}-\S+"""), "copy")
+    private fun String.plain() = replace(Regex("""$RANDOM_NAME(\.\w+)?"""), "copy")
 
     private fun requests() = nas.log.map { it.plain() }
 
@@ -177,14 +177,14 @@ class GuardedReplaceTest {
 
     @Test
     fun `the server has a complete copy before the original is deleted`() = runInTime {
-        for (mode in Duplicates.entries) for (name in listOf("notes.md", "Makefile", ".gitignore")) {
+        for (mode in Duplicates.entries) for ((name, extension) in EXTENSIONS) {
             nas.duplicates = mode
             nas.files.clear()
             val draft = edit(name)
             replace(draft).assertSaved(name)
 
             val copy = nas.log[1].removePrefix("upload ")
-            assertTrue(copy, Regex("miniclient-[0-9a-f]{8}-" + Regex.escape(name)).matches(copy))
+            assertTrue(copy, Regex(RANDOM_NAME + Regex.escape(extension)).matches(copy))
             assertEquals(
                 listOf(
                     "list", "upload $copy", "read $copy", "list", "read $name", "delete $name", "upload $name",
@@ -364,11 +364,35 @@ class GuardedReplaceTest {
     fun `a temporary name that is taken belongs to somebody else`() = runInTime {
         val draft = edit()
         nas.files[TEMPORARY] = THEIRS
-        val tokens = listOf("1f2e3d4c", "1f2e3d4c", "00000001").iterator()
-        val replace = GuardedReplace(app.drafts, app.files, newToken = tokens::next)
+        val names = listOf(COPY_NAME, COPY_NAME, "00000000-0000-4000-8000-000000000001").iterator()
+        val replace = GuardedReplace(app.drafts, app.files, newCopyName = names::next)
         replace.start(draft, NEW.toByteArray(), question(draft)).assertSaved()
         assertEquals(mapOf("a.txt" to NEW, TEMPORARY to THEIRS), nas.files.toMap())
-        assertTrue("$nas.log", "upload miniclient-00000001-a.txt" in nas.log)
+        assertTrue("$nas.log", "upload 00000000-0000-4000-8000-000000000001.txt" in nas.log)
+    }
+
+    /** Common file systems allow 255 bytes, and the random part takes 36 of them. */
+    @Test
+    fun `a temporary name leaves out an extension that makes it too long`() = runInTime {
+        val longest = ".${"b".repeat(218)}"
+        val longestInUmlauts = ".${"ä".repeat(109)}"
+        val expected = mapOf(
+            "a$longest" to longest,
+            "a${longest}b" to "",
+            "a$longestInUmlauts" to longestInUmlauts,
+            // One character more, but two bytes.
+            "a${longestInUmlauts}ä" to "",
+            "a.${"b".repeat(253)}" to "",
+            "x".repeat(252) + ".md" to ".md",
+        )
+        for ((name, extension) in expected) {
+            nas.files.clear()
+            val draft = edit(name)
+            val replace = GuardedReplace(app.drafts, app.files, newCopyName = { COPY_NAME })
+            replace.start(draft, NEW.toByteArray(), question(draft)).assertSaved(name)
+            assertEquals("upload $COPY_NAME$extension", nas.log[1])
+            assertEquals(mapOf(name to NEW), nas.files.toMap())
+        }
     }
 
     @Test
@@ -410,7 +434,7 @@ class GuardedReplaceTest {
         runInTime {
             app.saver.recoverInterruptedReplace(draft.id)?.assertSaved()
             assertEquals(mapOf("a.txt" to NEW), contents())
-            assertEquals("The name is used again", 1, nas.log.filter { it.startsWith("upload mini") }.toSet().size)
+            assertEquals("The name is used again", 1, nas.log.filter { it.plain() == "upload copy" }.toSet().size)
         }
     }
 
@@ -1453,7 +1477,11 @@ class GuardedReplaceTest {
 
         /** What a full disk leaves of [NEW]. */
         const val CUT_OFF = "ne"
-        const val TEMPORARY = "miniclient-1f2e3d4c-a.txt"
+        const val COPY_NAME = "1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9"
+        const val TEMPORARY = "$COPY_NAME.txt"
+
+        /** Files and what their copies keep of the name. */
+        val EXTENSIONS = mapOf("notes.md" to ".md", "Makefile" to "", ".gitignore" to "")
 
         val STEPS = SaveStep.entries.filter { it >= UPLOAD_COPY }
     }

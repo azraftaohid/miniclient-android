@@ -19,6 +19,7 @@ import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
+import me.azraftaohid.miniclient.core.extensionOf
 import me.azraftaohid.miniclient.core.renamedUploadName
 import mockwebserver3.MockResponse
 import org.junit.Assert.assertArrayEquals
@@ -30,6 +31,9 @@ import org.junit.rules.TemporaryFolder
 
 /** For the phones. The app waits for the disk before every request, which takes no time in memory. */
 internal fun folderInMemory() = TemporaryFolder(File("/dev/shm").takeIf { it.canWrite() })
+
+/** A random UUID (version 4), which is the name of every temporary file, apart from its extension. */
+internal const val RANDOM_NAME = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 
 /** Before or after the server acts on a request. */
 internal enum class Moment { BEFORE, AFTER }
@@ -80,8 +84,11 @@ internal class ReplaceTrial(
 ) : Closeable {
     val target = folder.child(name)
 
+    /** What the name of a copy ends with: the extension of the file, unless this makes it too long. */
+    private val extension = extensionOf(name).takeIf { (OTHER_NAME + it).toByteArray().size <= LONGEST_NAME }.orEmpty()
+
     /** Files of other people. They look like copies that this replace could have made, and hold the same text. */
-    private val others = mapOf(renamedUploadName(name, 1) to new, "miniclient-00000000-$name" to new, "b.txt" to "b")
+    private val others = mapOf(renamedUploadName(name, 1) to new, OTHER_NAME + extension to new, "b.txt" to "b")
         .filterKeys { it.toByteArray().size <= LONGEST_NAME }
 
     private var app = SaveSetup(phone)
@@ -95,11 +102,8 @@ internal class ReplaceTrial(
     /** The copies of which the app has said that they are still on the server. */
     val leftovers: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
-    /** It holds the whole name of the file, unless this makes it too long. */
-    private val temporaryName = Regex(
-        "miniclient-(?!0{8})[0-9a-f]{8}-" +
-            if ("miniclient-00000000-$name".toByteArray().size <= LONGEST_NAME) Regex.escape(name) else ".+",
-    )
+    /** The name of a copy that is not one of [others]. */
+    private val temporaryName = Regex("(?!$OTHER_NAME)$RANDOM_NAME" + Regex.escape(extension))
 
     /** What the app has asked for since the question. The name of its copy is always `copy`. */
     val log: List<String> get() = server.log.map { it.replace(temporaryName, "copy") }
@@ -773,6 +777,9 @@ internal class ReplaceTrial(
 
     private companion object {
         const val MOVED = "moved.md"
+
+        /** Somebody else's file has this name, apart from its extension. */
+        const val OTHER_NAME = "00000000-0000-4000-8000-000000000000"
 
         /** What common file systems allow, in bytes. */
         const val LONGEST_NAME = 255

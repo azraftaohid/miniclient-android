@@ -8,10 +8,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.core.RemotePath
-import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.editing.Entry
 import me.azraftaohid.miniclient.editing.Moment
 import me.azraftaohid.miniclient.editing.Point
+import me.azraftaohid.miniclient.editing.RANDOM_NAME
 import me.azraftaohid.miniclient.editing.ReplaceTrial
 import me.azraftaohid.miniclient.editing.SaveResult
 import me.azraftaohid.miniclient.editing.SaveSetup
@@ -295,20 +295,30 @@ class GuardedReplaceLinksContractTest(private val version: MiniserveVersion) {
             }
         }
 
-    /** The name of the copy is 20 bytes longer, and common file systems allow only 255. */
+    /** Common file systems allow 255 bytes. The extension of the second name is too long for the name of its copy. */
     @Test
-    fun `a file with a very long name cannot be replaced, but nothing is lost`() =
-        inTrials(version, "error", folder, phones) {
-            trial(Entry.TEMPORARY_NAME, "x".repeat(247) + ".md") {
-                val attempt = attempt { replace() }
-                assertTrue("${attempt.result} ${attempt.error}", attempt.error is ServerError.Http)
-                assertSafeOnPhone()
-                assertEquals("old", files()[name])
-                assertTrue(saveAs("c.txt") is SaveResult.Saved)
-                assertNothingUntold()
-                true
+    fun `a file with the longest possible name is replaced`() = inTrials(version, "error", folder, phones) {
+        val copies = mapOf(
+            "x".repeat(252) + ".md" to Regex("$RANDOM_NAME\\.md"),
+            "a." + "b".repeat(253) to Regex(RANDOM_NAME),
+        )
+        for ((name, copyPattern) in copies) trial(Entry.TEMPORARY_NAME, name) {
+            assertEquals(255, name.toByteArray().size)
+            var copy: String? = null
+            // The first request asks for the list, when the draft knows the name already.
+            val attempt = strikeAt(Point(0, Moment.BEFORE), { replace() }) {
+                copy = copyName
+                null
             }
+            assertTrue("$copy", copyPattern.matches(copy.orEmpty()))
+            val result = attempt?.result
+            assertTrue("$result ${attempt?.error}", result is SaveResult.Saved && result.leftovers.isEmpty())
+            assertTrue("$log", "upload copy" in log && "delete copy" in log)
+            assertFinished()
+            assertEquals("The app names no leftover", emptySet<String>(), leftovers)
+            true
         }
+    }
 
     /** Then upstream speaks HTTP/2, where all requests share one connection. The fork stays with HTTP/1.1. */
     @Test

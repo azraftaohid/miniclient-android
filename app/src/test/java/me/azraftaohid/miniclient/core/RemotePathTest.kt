@@ -116,6 +116,15 @@ class RemotePathTest {
     }
 
     @Test
+    fun `an extension begins at the last dot, but not at the start of the name`() {
+        val expected = mapOf(
+            "notes.md" to ".md", "a.tar.gz" to ".gz", ".env.local" to ".local", "ends with dot." to ".",
+            "Makefile" to "", ".gitignore" to "",
+        )
+        assertEquals(expected, expected.keys.associateWith(::extensionOf))
+    }
+
+    @Test
     fun `only names that miniserve gives are recognized as renamed uploads`() {
         for (name in difficultNames + listOf("a.tar.gz", ".env.local", "Makefile", ".gitignore", "ends with dot.", "a-1.txt")) {
             for (number in listOf(1, 2, 10, 123)) {

@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.editing.FakeMiniserve.Duplicates
+import me.azraftaohid.miniclient.editing.RANDOM_NAME
 import me.azraftaohid.miniclient.editing.SaveResult
 import me.azraftaohid.miniclient.editing.SaveResult.SaveAsOnly.Reason
 import me.azraftaohid.miniclient.files.PreviewFolder
@@ -326,7 +327,8 @@ class SaveQuestionsTest {
         nas.duplicates = Duplicates.ERROR
         val editor = setup.edit("a.txt").typed("mine")
         editor.after { save() }
-        nas.instead = { MockResponse(code = 500).takeIf { _ -> it.startsWith("delete miniclient-") } }
+        val deleteCopy = Regex("delete $RANDOM_NAME\\.txt")
+        nas.instead = { MockResponse(code = 500).takeIf { _ -> deleteCopy.matches(it) } }
         val state = editor.after { replace() }
         assertNull(state.question)
         val copy = nas.files.keys.single { it != "a.txt" }
