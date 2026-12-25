@@ -1,13 +1,17 @@
 package me.azraftaohid.miniclient.protocol
 
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
+import kotlin.math.abs
 import me.azraftaohid.miniclient.core.ServerAddress
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 
 /**
  * Everything needed to talk to one server. Two equal values share a client.
@@ -69,6 +73,7 @@ class HttpClients private constructor(private val base: OkHttpClient, private va
         context.init(null, arrayOf(trust), null)
         val client = base.newBuilder()
             .addInterceptor(SameOriginInterceptor(access))
+            .addNetworkInterceptor(NowOrNeverInterceptor)
             .sslSocketFactory(context.socketFactory, trust)
             .hostnameVerifier(trust)
             .build()
@@ -86,5 +91,34 @@ class HttpClients private constructor(private val base: OkHttpClient, private va
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
+    }
+}
+
+/**
+ * Marks a change that must reach the server now or never, because the app has decided on it by what the server held at
+ * [lookedAt]. If it arrived much later, it could hit a file that somebody has stored since.
+ *
+ * @property lookedAt when the app asked the server, in milliseconds since 1970
+ */
+internal class NowOrNever(val lookedAt: Long)
+
+private object NowOrNeverInterceptor : Interceptor {
+    /** The answer can be a file of 1 MiB on a line that was slowed down to 32 kbit/s, which takes four minutes. */
+    private const val LONGEST_DELAY = 10 * 60 * 1000L
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val mark = request.tag(NowOrNever::class.java) ?: return chain.proceed(request)
+        // Android can freeze an app in the background at any moment, and for hours.
+        val delay = abs(System.currentTimeMillis() - mark.lookedAt)
+        if (delay > LONGEST_DELAY) throw IOException("The app has looked at the server $delay ms ago")
+
+        // If the app gives up or is killed, this resets the connection. Otherwise the phone's system would go on
+        // sending the request.
+        val socket = checkNotNull(chain.connection()).socket()
+        socket.setSoLinger(true, 0)
+        // Other requests on this connection end in the usual way. For example, miniserve removes the temporary file of
+        // a cancelled upload only then.
+        return chain.proceed(request).also { socket.setSoLinger(false, 0) }
     }
 }

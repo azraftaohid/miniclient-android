@@ -19,13 +19,16 @@ import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.core.percentDecodeOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okio.BufferedSink
 
 /** What an address or folder turned out to be (Blueprint section 5.3). */
 sealed interface ServerPage {
@@ -176,11 +179,19 @@ class MiniserveApi(
      * A [ServerError.NameTaken] means that the server refuses to overwrite. After a connection error,
      * the file may or may not have been stored.
      *
+     * @param lookedAt when the app last asked for the file that this can replace, in milliseconds since 1970. The
+     *   upload then reaches the server now or never, see [delete]. Leave it out for large files, because miniserve
+     *   would not remove what it has received if the app gives up.
      * @param onProgress receives the number of bytes sent so far, on a background thread
      */
-    suspend fun upload(folder: RemotePath, file: UploadFile, onProgress: (Long) -> Unit = {}): ChangeResult {
+    suspend fun upload(
+        folder: RemotePath,
+        file: UploadFile,
+        lookedAt: Long? = null,
+        onProgress: (Long) -> Unit = {},
+    ): ChangeResult {
         val job = currentCoroutineContext().job
-        val request = changeRequest("upload", folder)
+        val request = changeRequest("upload", folder, lookedAt)
             .header("X-File-Hash", file.sha256)
             .header("X-File-Hash-Function", "SHA256")
             .post(UploadBody(file, job::isActive, onProgress))
@@ -209,13 +220,21 @@ class MiniserveApi(
      * although miniserve answers with an error (`B-19`).
      *
      * If the item is a symlink, miniserve deletes what it points to (`B-16`).
+     *
+     * @param lookedAt when the app last asked for the file that it wants to delete, in milliseconds since 1970. The
+     *   delete then reaches the server now or never, because somebody could store another file under this name: OkHttp
+     *   does not send it again by itself when the connection breaks, the phone does not go on sending it after the app
+     *   was killed, and it fails if the app was frozen in the meantime. If the app has given up waiting, the delete
+     *   can still arrive over HTTP/2, but not after the app's next request.
+     *
+     *   Send it right after another request. miniserve closes a connection that was idle for five seconds, and if
+     *   OkHttp has not noticed that, the delete fails.
      */
-    suspend fun delete(item: RemotePath) {
+    suspend fun delete(item: RemotePath, lookedAt: Long? = null) {
         val parent = requireNotNull(item.parent) { "The server's root cannot be deleted" }
+        val body = if (lookedAt == null) ByteArray(0).toRequestBody() else EmptyBodyOnce
         val failure = try {
-            if (change(client, changeRequest("rm", item).post(ByteArray(0).toRequestBody())) == ChangeResult.CONFIRMED) {
-                return
-            }
+            if (change(client, changeRequest("rm", item, lookedAt).post(body)) == ChangeResult.CONFIRMED) return
             ServerException(ServerError.NotConfirmed)
         } catch (e: ServerException) {
             e
@@ -237,8 +256,10 @@ class MiniserveApi(
         }
 
     /** The app builds these addresses itself, because those in the page can be wrong (`B-3`, `B-24`). */
-    private fun changeRequest(action: String, path: RemotePath): Request.Builder = Request.Builder()
-        .url(urlOf(root.segments + action).newBuilder().encodedQuery("path=/" + path.encode()).build())
+    private fun changeRequest(action: String, path: RemotePath, lookedAt: Long? = null): Request.Builder =
+        Request.Builder()
+            .url(urlOf(root.segments + action).newBuilder().encodedQuery("path=/" + path.encode()).build())
+            .tag(NowOrNever::class.java, lookedAt?.let(::NowOrNever))
 
     private suspend fun change(
         client: OkHttpClient,
@@ -328,6 +349,14 @@ class MiniserveApi(
             ""
         }
     }
+}
+
+/** OkHttp sends a request with this body only once, like an [UploadBody]. */
+private object EmptyBodyOnce : RequestBody() {
+    override fun contentType(): MediaType? = null
+    override fun contentLength(): Long = 0
+    override fun isOneShot(): Boolean = true
+    override fun writeTo(sink: BufferedSink) = Unit
 }
 
 /** Reads the whole body, but never more than [limitBytes] and one buffer (`INV-27`). */

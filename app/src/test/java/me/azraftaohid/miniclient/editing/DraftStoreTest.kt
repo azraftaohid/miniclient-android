@@ -193,6 +193,43 @@ class DraftStoreTest {
     }
 
     @Test
+    fun `interrupted replaces are found on all servers`() = runBlocking {
+        val drafts = SaveStep.entries.associateWith { create("$it.txt", serverId = "server ${it.ordinal % 2}") }
+        create("untouched.txt")
+        for ((step, draft) in drafts) {
+            val progress = ActiveSave(step, draft.path, "0b", originalSha256 = null, copy = draft.path)
+            val isReplace = step >= SaveStep.UPLOAD_COPY
+            store.update(draft.id) { if (isReplace) it.withJournals(replace = progress) else it.withJournals(progress) }
+        }
+        val expected = drafts - setOf(SaveStep.UPLOAD, SaveStep.RENAMED)
+        assertEquals(5, expected.size)
+        val found = DraftStore(folder.root).listUnfinishedReplaces()
+        assertEquals(expected.values.map { it.id }.toSet(), found.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `no copy on the server is forgotten by accident`() = runBlocking {
+        val (first, second, third) = List(3) { RemotePath(listOf("copy $it")) }
+        fun save(copy: RemotePath, step: SaveStep = SaveStep.RENAMED) =
+            ActiveSave(step, ref("a.txt").path, "0b", originalSha256 = null, copy = copy)
+
+        val draft = create("a.txt").withJournals(save(first), save(second, SaveStep.CHECK_ORIGINAL))
+        assertEquals(emptyList<RemotePath>(), draft.leftovers)
+        // Another save takes the place of the first one, and the replace goes on.
+        val next = draft.withJournals(save = save(third))
+        assertEquals(listOf(first), next.leftovers)
+        assertEquals(draft.unfinishedReplace, next.unfinishedReplace)
+        // A copy that is in use is not left over.
+        assertEquals(listOf(third), next.withJournals(save = save(first)).leftovers)
+        assertEquals(listOf(first, third, second), next.withJournals(save = null, replace = null).leftovers)
+
+        val decided = next.without(second)
+        assertNull(decided.unfinishedReplace)
+        assertEquals(next.activeSave to listOf(first), decided.activeSave to decided.leftovers)
+        assertEquals(emptyList<RemotePath>(), decided.without(first).leftovers)
+    }
+
+    @Test
     fun `a storage error does not make a draft look deleted`() {
         val draft = runBlocking { create("a.txt") }
         // Opening a folder as a file fails, like any file on a disk with problems.

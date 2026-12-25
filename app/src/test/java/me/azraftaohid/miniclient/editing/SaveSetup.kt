@@ -1,7 +1,12 @@
 package me.azraftaohid.miniclient.editing
 
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.ServerRemover
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
@@ -10,6 +15,7 @@ import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.core.TextDocument
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.files.RemotePage
+import me.azraftaohid.miniclient.protocol.ApprovedCertificate
 import me.azraftaohid.miniclient.protocol.HttpClients
 import me.azraftaohid.miniclient.servers.PasswordStore
 import me.azraftaohid.miniclient.servers.ServerProfile
@@ -29,14 +35,24 @@ internal class SaveSetup(private val root: File) : AutoCloseable {
     val clients = HttpClients()
     val files = RemoteFiles(servers, passwords, clients)
     val drafts = DraftStore(root)
-    val saver = DocumentSaver(drafts, files, scope)
+
+    /** If a test changes this to 0 during a request, the saver hears the answer an hour after it has asked. */
+    @Volatile var hoursUntilNow = 0
+    val saver = DocumentSaver(drafts, files, scope) { System.currentTimeMillis() - hoursUntilNow * 3_600_000L }
     val remover = ServerRemover(
         servers, passwords, SettingsStore(root, root, scope), clients, drafts, root.resolve("preview"),
     )
 
+    private val closed = CompletableDeferred<Unit>()
+
+    init {
+        // Runs after the stores have closed their files, because they have registered before.
+        scope.coroutineContext.job.invokeOnCompletion { closed.complete(Unit) }
+    }
+
     /** Saves the server with the ID `a`. */
-    suspend fun addServer(address: ServerAddress) =
-        servers.save(ServerProfile("a", "NAS", address, createdAt = 1))
+    suspend fun addServer(address: ServerAddress, approvedCertificate: ApprovedCertificate? = null) =
+        servers.save(ServerProfile("a", "NAS", address, approvedCertificate = approvedCertificate, createdAt = 1))
 
     /** Opens a file of the server for editing. */
     suspend fun edit(file: RemotePath): Draft {
@@ -55,7 +71,21 @@ internal class SaveSetup(private val root: File) : AutoCloseable {
     /** The draft as the app finds it after it was killed. */
     suspend fun storedDraft(id: String): Draft? = DraftStore(root).find(id)
 
-    override fun close() = scope.cancel()
+    /**
+     * Stops all work and breaks all connections at once, as if Android had killed the app. Another setup can use the
+     * same folder after [awaitClosed].
+     */
+    override fun close() {
+        scope.cancel()
+        // Otherwise the threads would live on for a minute.
+        clients.external.dispatcher.executorService.shutdown()
+        clients.external.connectionPool.evictAll()
+    }
+
+    suspend fun awaitClosed() = closed.await()
 }
 
 internal fun versionOf(content: String) = RemoteVersion(sha256Of(content.toByteArray()))
+
+/** Fails instead of hanging. A `runBlocking` inside [block] would keep the timeout from working. */
+internal fun <T> runInTime(block: suspend CoroutineScope.() -> T): T = runBlocking { withTimeout(20_000, block) }

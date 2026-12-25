@@ -116,6 +116,12 @@ sealed interface RemoteLink {
     data class External(val url: String) : RemoteLink
 }
 
+/**
+ * @property tag the same for a file and a link to it, because miniserve builds it from the file's number on the disk.
+ *   Two files never have the same one. Null if the server sends none.
+ */
+class TaggedBytes(val bytes: ByteArray, val tag: String?)
+
 /** @property mimeType always one for images, without parameters */
 class RemoteImage(val bytes: ByteArray, val mimeType: String)
 
@@ -192,9 +198,20 @@ class RemoteFiles(
      *
      * @param file as in [fileInfo]
      */
-    suspend fun readBytes(serverId: String, file: RemotePath, limitBytes: Long): ByteArray {
+    suspend fun readBytes(serverId: String, file: RemotePath, limitBytes: Long): ByteArray =
+        readTagged(serverId, file, limitBytes).bytes
+
+    /** Like [readBytes], but also tells whether two names stand for the same file. */
+    suspend fun readTagged(serverId: String, file: RemotePath, limitBytes: Long): TaggedBytes {
         val server = find(serverId)
-        return apiFor(server, findRootOf(file, server)).readFile(file, limitBytes).bytes
+        val content = apiFor(server, findRootOf(file, server)).readFile(file, limitBytes)
+        return TaggedBytes(content.bytes, content.info.etag)
+    }
+
+    /** The file's tag, without reading the file. As long as it stays the same, so does the content. */
+    suspend fun tagOf(serverId: String, file: RemotePath): String? {
+        val server = find(serverId)
+        return apiFor(server, findRootOf(file, server)).fileInfo(file).etag
     }
 
     /**
@@ -308,10 +325,12 @@ class RemoteFiles(
      * Deletes a file, or a folder with everything in it. The user must have confirmed it (`INV-12`).
      *
      * If the item is a symlink, miniserve deletes what it points to (`B-16`).
+     *
+     * @param lookedAt see [MiniserveApi.delete]
      */
-    suspend fun deleteEntry(serverId: String, item: RemotePath) {
+    suspend fun deleteEntry(serverId: String, item: RemotePath, lookedAt: Long? = null) {
         val parent = requireNotNull(item.parent) { "The server's root cannot be deleted" }
-        change(serverId, parent) { it.delete(item) }
+        change(serverId, parent) { it.delete(item, lookedAt) }
     }
 
     /**
@@ -320,11 +339,19 @@ class RemoteFiles(
      * Read the file to find out.
      *
      * If the file exists, the user must have agreed to replace the version that is there.
+     *
+     * @param lookedAt when the app last asked which version is there, in milliseconds since 1970. The upload fails if
+     *   that is too long ago, and never arrives late, because it could replace a newer version.
      */
-    suspend fun uploadText(serverId: String, file: RemotePath, content: ByteArray) {
+    suspend fun uploadText(
+        serverId: String,
+        file: RemotePath,
+        content: ByteArray,
+        lookedAt: Long = System.currentTimeMillis(),
+    ) {
         val parent = requireNotNull(file.parent) { "The server's root is not a file" }
         change(serverId, parent) { api ->
-            val result = api.upload(parent, UploadFile.of(file.segments.last(), content))
+            val result = api.upload(parent, UploadFile.of(file.segments.last(), content), lookedAt)
             if (result == ChangeResult.UNCONFIRMED) throw ServerException(ServerError.NotConfirmed)
         }
     }

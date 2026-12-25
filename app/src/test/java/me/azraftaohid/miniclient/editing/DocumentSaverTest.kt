@@ -4,7 +4,6 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -14,7 +13,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.ServerError
@@ -25,8 +23,6 @@ import me.azraftaohid.miniclient.protocol.address
 import me.azraftaohid.miniclient.protocol.redirect
 import me.azraftaohid.miniclient.protocol.serverErrorOf
 import mockwebserver3.MockResponse
-import mockwebserver3.MockWebServer
-import mockwebserver3.SocketEffect
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,13 +40,12 @@ class DocumentSaverTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val web = MockWebServer()
     private val nas = FakeMiniserve()
+    private val web = quickWebServer(nas)
     private lateinit var app: SaveSetup
 
     @Before
     fun start() {
-        web.dispatcher = nas
         web.start()
         app = SaveSetup(folder.root)
         runBlocking { app.addServer(web.address()) }
@@ -68,9 +63,6 @@ class DocumentSaverTest {
     private suspend fun edit(name: String): Draft = app.edit(path(name)).also { nas.log.clear() }
 
     private fun SaveResult.draft(): Draft = (this as SaveResult.Saved).draft
-
-    /** Fails instead of hanging. A `runBlocking` inside [block] would keep the timeout from working. */
-    private fun <T> runInTime(block: suspend CoroutineScope.() -> T): T = runBlocking { withTimeout(20_000, block) }
 
     /** Runs [action] once, just before the server acts on the first request that is [request]. */
     private fun once(request: String, action: () -> Unit) {
@@ -130,7 +122,10 @@ class DocumentSaverTest {
         assertEquals(listOf("new", "new", "new", "new"), stored.map { it?.document?.text })
         assertTrue(stored.all { it?.isDirty == true })
         // The upload is recorded before it starts, in case the app is killed.
-        val progress = ActiveSave(SaveStep.UPLOAD, draft.path, sha256Of("new".toByteArray()), draft.baselineSha256)
+        val progress = ActiveSave(
+            SaveStep.UPLOAD, draft.path, sha256Of("new".toByteArray()), draft.baselineSha256,
+            expectedCopy = path("a-1.txt"),
+        )
         assertEquals(listOf(null, null, progress, progress), stored.map { it?.activeSave })
     }
 
@@ -225,6 +220,37 @@ class DocumentSaverTest {
         val stored = requireNotNull(app.storedDraft(draft.id))
         assertTrue(stored.isDirty)
         assertNull(stored.activeSave)
+    }
+
+    /** Android can freeze the app while it waits for the file, and the answer is still there hours later. */
+    @Test
+    fun `a file that was compared long ago is not overwritten`() {
+        nas.files["a.txt"] = "old"
+        val draft = runInTime { edit("a.txt") }
+        app.hoursUntilNow = 1
+        once("read a.txt") { app.hoursUntilNow = 0 }
+        assertEquals(ServerError.ConnectionLost, serverErrorOf { app.saver.save(draft.id, "new") })
+        assertEquals(emptyList<String>(), nas.uploads)
+
+        nas.files["a.txt"] = "theirs"
+        val changed = SaveResult.RemoteChanged(draft.path, versionOf("theirs"))
+        assertEquals(changed, runInTime { app.saver.save(draft.id, "new") })
+    }
+
+    /** The list of a large folder can take long. It counts only if there is no file to look at. */
+    @Test
+    fun `the look at the file has to be recent, not the list`() {
+        nas.files["a.txt"] = "old"
+        val draft = runInTime { edit("a.txt") }
+        val newDraft = runInTime { app.createNew(path("b.txt")) }
+        fun saveAfterSlowList(id: String): SaveResult {
+            app.hoursUntilNow = 1
+            once("list") { app.hoursUntilNow = 0 }
+            return runInTime { app.saver.save(id, "new") }
+        }
+        assertTrue(saveAfterSlowList(draft.id) is SaveResult.Saved)
+        assertEquals(ServerError.ConnectionLost, serverErrorOf { saveAfterSlowList(newDraft.id) })
+        assertEquals(mapOf("a.txt" to "new"), nas.files.toMap())
     }
 
     @Test
@@ -456,6 +482,27 @@ class DocumentSaverTest {
         assertEquals(mapOf("a.txt" to "old", "a-1.txt" to "newer"), nas.files.toMap())
     }
 
+    /** The question can stay open for hours. When the editor closes, only a draft with changes stays on the phone. */
+    @Test
+    fun `a copy that is gone or changed is not called saved`() = runInTime {
+        nas.duplicates = Duplicates.RENAME
+        for (change in listOf(null, "theirs")) {
+            nas.clear()
+            nas.files["a.txt"] = "old"
+            val draft = edit("a.txt")
+            app.saver.save(draft.id, "new")
+            nas.change("a-1.txt", change)
+            val kept = requireNotNull(app.saver.keepCopy(draft.id))
+            assertEquals(path("a-1.txt") to true, kept.path to kept.isDirty)
+            val result = app.saver.save(draft.id, "new")
+            if (change == null) {
+                assertEquals("new", nas.files["a-1.txt"])
+            } else {
+                assertEquals(SaveResult.NameTaken(kept.path, versionOf(change)), result)
+            }
+        }
+    }
+
     @Test
     fun `deleting the copy keeps the original and the draft`() = runInTime {
         nas.duplicates = Duplicates.RENAME
@@ -474,7 +521,94 @@ class DocumentSaverTest {
 
         // There is no copy any more, so nothing else can be deleted (INV-12).
         assertTrue(app.saver.deleteCopy(draft.id))
-        assertEquals(listOf("read a-2.txt", "delete a-2.txt"), nas.log)
+        assertEquals(listOf("list", "read a-2.txt", "delete a-2.txt"), nas.log)
+    }
+
+    @Test
+    fun `the copy stays if somebody has deleted the original`() = runInTime {
+        nas.duplicates = Duplicates.RENAME
+        nas.files["a.txt"] = "old"
+        val draft = edit("a.txt")
+        app.saver.save(draft.id, "new")
+        nas.files.remove("a.txt")
+        assertFalse(app.saver.deleteCopy(draft.id))
+        assertEquals("It is the only complete file", mapOf("a-1.txt" to "new"), nas.files.toMap())
+        // The draft has not forgotten it.
+        val missing = app.saver.save(draft.id, "new") as SaveResult.MissingOnServer
+        app.saver.overwrite(draft.id, "new", missing)
+        assertEquals(mapOf("a.txt" to "new"), nas.files.toMap())
+    }
+
+    @Test
+    fun `a copy that has become a link is not deleted`() = runInTime {
+        nas.duplicates = Duplicates.RENAME
+        nas.files["a.txt"] = "old"
+        val draft = edit("a.txt")
+        app.saver.save(draft.id, "new")
+        // miniserve would delete the file behind it.
+        nas.symlinks += "a-1.txt"
+        assertFalse(app.saver.deleteCopy(draft.id))
+        assertEquals(mapOf("a.txt" to "old", "a-1.txt" to "new"), nas.files.toMap())
+    }
+
+    @Test
+    fun `copies that nobody has decided about are named after the next successful save`() = runInTime {
+        nas.duplicates = Duplicates.RENAME
+        nas.files["a.txt"] = "old"
+        val draft = edit("a.txt")
+        fun leftoversOf(result: SaveResult) = (result as SaveResult.Saved).leftovers.map { it.name }
+
+        // The user goes on typing instead of answering, and somebody deletes one of the copies.
+        for (text in listOf("1", "2", "3")) app.saver.save(draft.id, text)
+        nas.files.remove("a-1.txt")
+        assertEquals(listOf("a-1.txt", "a-2.txt"), app.storedDraft(draft.id)?.leftovers?.map { it.name })
+
+        assertEquals(listOf("a-2.txt", "a-3.txt"), leftoversOf(app.saver.saveAs(draft.id, "3", path("b.txt"))))
+        assertEquals(setOf("a.txt", "a-2.txt", "a-3.txt", "b.txt"), nas.files.keys.toSet())
+        // Nobody knows whether the user has seen this, until the editor says so.
+        val saved = app.saver.saveAs(draft.id, "4", path("c.txt")) as SaveResult.Saved
+        assertEquals(listOf("a-2.txt", "a-3.txt"), leftoversOf(saved))
+        app.saver.forgetLeftovers(draft.id, saved.leftovers)
+        assertEquals(emptyList<String>(), leftoversOf(app.saver.saveAs(draft.id, "5", path("d.txt"))))
+
+        // A copy that has become the document is not left behind.
+        val other = edit("a.txt")
+        for (text in listOf("6", "7")) app.saver.save(other.id, text)
+        val copy = requireNotNull(app.storedDraft(other.id)).leftovers.single()
+        assertEquals(listOf("a-4.txt"), leftoversOf(app.saver.saveAs(other.id, "6", copy)))
+    }
+
+    @Test
+    fun `a copy that the user has decided about is not named`() = runInTime {
+        nas.duplicates = Duplicates.RENAME
+        nas.files["a.txt"] = "old"
+        val kept = edit("a.txt")
+        app.saver.save(kept.id, "new")
+        app.saver.keepCopy(kept.id)
+        val saved = app.saver.saveAs(kept.id, "newer", path("b.txt")) as SaveResult.Saved
+        assertEquals("The user wanted to keep it", emptyList<RemotePath>(), saved.leftovers)
+
+        val deleted = edit("a.txt")
+        app.saver.save(deleted.id, "new")
+        app.saver.deleteCopy(deleted.id)
+        assertEquals(emptyList<RemotePath>(), (app.saver.save(deleted.id, "old") as SaveResult.Saved).leftovers)
+    }
+
+    @Test
+    fun `a copy takes the place of a file that was deleted, if the user agrees`() = runInTime {
+        nas.duplicates = Duplicates.RENAME
+        nas.files["a.txt"] = "old"
+        val draft = edit("a.txt")
+        app.saver.save(draft.id, "new")
+        nas.files.remove("a.txt")
+        val missing = app.saver.save(draft.id, "new")
+        assertEquals(SaveResult.MissingOnServer(draft.path), missing)
+        assertEquals(mapOf("a-1.txt" to "new"), nas.files.toMap())
+
+        // Nothing has to be deleted for that, so there is no second question.
+        val saved = app.saver.overwrite(draft.id, "new", missing as SaveResult.Conflict) as SaveResult.Saved
+        assertEquals(emptyList<RemotePath>(), saved.leftovers)
+        assertEquals(mapOf("a.txt" to "new"), nas.files.toMap())
     }
 
     @Test
@@ -525,7 +659,7 @@ class DocumentSaverTest {
     fun `a save whose answer is lost succeeds if the file has the text`() = runInTime {
         nas.files["a.txt"] = "old"
         val draft = edit("a.txt")
-        nas.answer = { action, response -> if (action.startsWith("upload")) lost() else response }
+        nas.answer = { action, response -> if (action.startsWith("upload")) lostAnswer() else response }
         assertFalse(app.saver.save(draft.id, "new").draft().isDirty)
         assertEquals(1, nas.uploads.size)
     }
@@ -535,21 +669,66 @@ class DocumentSaverTest {
         nas.duplicates = Duplicates.RENAME
         nas.files["a.txt"] = "old"
         val draft = edit("a.txt")
-        nas.answer = { action, response -> if (action.startsWith("upload")) lost() else response }
+        nas.answer = { action, response -> if (action.startsWith("upload")) lostAnswer() else response }
         assertEquals(
             SaveResult.StoredAsRenamedCopy(draft.path, versionOf("old"), path("a-1.txt"), canDelete = true),
             app.saver.save(draft.id, "new"),
         )
     }
 
-    private fun lost() = MockResponse.Builder().onResponseStart(SocketEffect.ShutdownConnection).build()
+    @Test
+    fun `a renamed copy is found although the app was killed before the answer`() = runInTime {
+        nas.duplicates = Duplicates.RENAME
+        nas.files["a.txt"] = "old"
+        nas.files["a-1.txt"] = "unrelated"
+        val draft = edit("a.txt")
+        suspend fun killDuringUpload() {
+            nas.files["a-2.txt"] = "new"
+            val upload = ActiveSave(
+                SaveStep.UPLOAD, draft.path, sha256Of("new".toByteArray()), draft.baselineSha256,
+                expectedCopy = path("a-2.txt"),
+            )
+            app.drafts.update(draft.id) { it.copy(activeSave = upload) }
+        }
+        killDuringUpload()
+        val question = SaveResult.StoredAsRenamedCopy(draft.path, versionOf("old"), path("a-2.txt"), canDelete = true)
+        assertEquals(question, app.saver.save(draft.id, "new"))
+        assertEquals("A second copy is not needed", emptyList<String>(), nas.uploads)
+
+        // After any other save, the user hears of it.
+        killDuringUpload()
+        val saved = app.saver.saveAs(draft.id, "newer", path("b.txt")) as SaveResult.Saved
+        assertEquals(listOf(path("a-2.txt")), saved.leftovers)
+
+        // But this name says nothing if the file holds something else.
+        killDuringUpload()
+        app.saver.forgetLeftovers(draft.id, saved.leftovers)
+        nas.files["a-2.txt"] = "theirs"
+        assertEquals(emptyList<RemotePath>(), (app.saver.save(draft.id, "newer") as SaveResult.Saved).leftovers)
+    }
+
+    @Test
+    fun `a renamed copy is not forgotten if the next save has no connection either`() {
+        nas.duplicates = Duplicates.RENAME
+        nas.files["a.txt"] = "old"
+        val draft = runInTime { edit("a.txt") }
+        nas.answer = { _, response -> if (nas.uploads.isEmpty()) response else lostAnswer() }
+        assertEquals(ServerError.ConnectionLost, serverErrorOf { app.saver.save(draft.id, "first") })
+        nas.answer = { action, response -> if (action == "read a-1.txt") lostAnswer() else response }
+        assertEquals(ServerError.ConnectionLost, serverErrorOf { app.saver.save(draft.id, "second") })
+        assertEquals(1, nas.uploads.size)
+
+        nas.answer = { _, response -> response }
+        val saved = runInTime { app.saver.saveAs(draft.id, "second", path("b.txt")) } as SaveResult.Saved
+        assertEquals(listOf(path("a-1.txt")), saved.leftovers)
+    }
 
     @Test
     fun `an own upload whose answer was lost is not a change by somebody else`() {
         nas.files["a.txt"] = "old"
         val draft = runInTime { edit("a.txt") }
         // The connection breaks after the server has stored the text, and stays broken.
-        nas.answer = { _, response -> if (nas.uploads.isEmpty()) response else lost() }
+        nas.answer = { _, response -> if (nas.uploads.isEmpty()) response else lostAnswer() }
         serverErrorOf { app.saver.save(draft.id, "first") }
         assertEquals("first", nas.files["a.txt"])
         val interrupted = runInTime { requireNotNull(app.storedDraft(draft.id)) }
@@ -571,7 +750,7 @@ class DocumentSaverTest {
     fun `a Save As whose answer was lost does not ask about its own upload`() {
         nas.files["a.txt"] = "old"
         val draft = runInTime { edit("a.txt") }
-        nas.answer = { _, response -> if (nas.uploads.isEmpty()) response else lost() }
+        nas.answer = { _, response -> if (nas.uploads.isEmpty()) response else lostAnswer() }
         serverErrorOf { app.saver.saveAs(draft.id, "first", path("b.txt")) }
         assertEquals("first", nas.files["b.txt"])
         assertEquals("Not known to have succeeded", draft.path, runInTime { app.storedDraft(draft.id) }?.path)

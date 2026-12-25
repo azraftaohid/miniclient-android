@@ -3,9 +3,11 @@ package me.azraftaohid.miniclient.editing
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.nio.charset.CharacterCodingException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -28,8 +30,13 @@ import me.azraftaohid.miniclient.core.TextDocument
  * @property baselineSha256 the content that the file had on the server when it was opened or last saved, or null if
  *   the text was never on the server
  * @property isSymlink whether the server marked the file as a symlink, which is never overwritten (`B-17`)
- * @property isDirty whether the text differs from the version with [baselineSha256]. [DraftStore] sets it.
- * @property activeSave the save that has begun and is not known to have finished
+ * @property isDirty whether the text differs from the version with [baselineSha256]. [DraftStore] sets it. A draft
+ *   without changes can still have one of the next three properties, and must not simply be deleted then.
+ * @property activeSave the normal save that has begun and is not known to have finished
+ * @property unfinishedReplace the guarded replace that has begun and is not known to have finished. Its target can be
+ *   missing on the server until [DocumentSaver.recoverInterruptedReplace] or the next save has finished it.
+ * @property leftovers copies that saves of this draft have made on the server, and that can still be there. Every
+ *   successful save names them, until the user has seen them and [DocumentSaver.forgetLeftovers] was called.
  * @property changedAt when the draft was last written, in milliseconds since 1970. [DraftStore] sets it.
  */
 @Serializable
@@ -42,9 +49,36 @@ data class Draft(
     val isSymlink: Boolean = false,
     val isDirty: Boolean = false,
     val activeSave: ActiveSave? = null,
+    val unfinishedReplace: ActiveSave? = null,
+    val leftovers: List<RemotePath> = emptyList(),
     val changedAt: Long = 0,
 ) {
     val isNewFile: Boolean get() = baselineSha256 == null
+}
+
+/**
+ * The draft with other journals. A copy on the server that only the old ones knew becomes one of the
+ * [Draft.leftovers], so that no copy is forgotten by accident. To forget one, use [without].
+ */
+internal fun Draft.withJournals(
+    save: ActiveSave? = activeSave,
+    replace: ActiveSave? = unfinishedReplace,
+): Draft {
+    val copies = leftovers + listOfNotNull(activeSave?.copy, unfinishedReplace?.copy)
+    return copy(
+        activeSave = save,
+        unfinishedReplace = replace,
+        leftovers = copies.distinct() - setOfNotNull(save?.copy, replace?.copy),
+    )
+}
+
+/** The draft once [copy] is gone, or the user has decided about it. Journals that are about it end. */
+internal fun Draft.without(copy: RemotePath): Draft {
+    val draft = withJournals(
+        save = activeSave?.takeIf { it.copy != copy },
+        replace = unfinishedReplace?.takeIf { it.copy != copy },
+    )
+    return draft.copy(leftovers = draft.leftovers - copy)
 }
 
 /**
@@ -53,8 +87,12 @@ data class Draft(
  *
  * @property target the file being saved. With Save As, this is not the draft's own file.
  * @property sha256 of the text being saved, which can be older than the draft's
- * @property originalSha256 what [target] held before, or null if it did not exist
- * @property copy another file on the server that holds the text being saved
+ * @property originalSha256 what [target] held before, or null if it did not exist. A guarded replace deletes only
+ *   this version.
+ * @property copy another file on the server that holds the text being saved, or will hold it after
+ *   [SaveStep.UPLOAD_COPY]
+ * @property expectedCopy where the server has stored the last upload under the real name if it renames duplicates
+ *   (`B-25`). Without an answer, only the content of this file tells.
  */
 @Serializable
 data class ActiveSave(
@@ -63,9 +101,13 @@ data class ActiveSave(
     val sha256: String,
     val originalSha256: String?,
     val copy: RemotePath? = null,
-)
+    val expectedCopy: RemotePath? = null,
+) {
+    /** Whether [target] can be missing on the server because of this save. */
+    val canTargetBeMissing: Boolean get() = step == SaveStep.DELETE_ORIGINAL || step == SaveStep.UPLOAD_REPLACEMENT
+}
 
-/** S-17 adds the steps of the guarded replace. */
+/** The steps of a guarded replace come last, and in their order (Blueprint section 3.6). */
 @Serializable
 enum class SaveStep {
     /** The text is being uploaded under the real name. Without an answer, it may or may not have been stored. */
@@ -73,6 +115,21 @@ enum class SaveStep {
 
     /** The server stored the text as [ActiveSave.copy], and the user has not yet chosen what to do with it. */
     RENAMED,
+
+    /** Step 1: the text is being uploaded as [ActiveSave.copy], which was never known to be complete until now. */
+    UPLOAD_COPY,
+
+    /** Step 2: the copy was complete, and the original is being compared once more. */
+    CHECK_ORIGINAL,
+
+    /** Step 3: the original is being deleted. From here on, it can be missing because of this replace. */
+    DELETE_ORIGINAL,
+
+    /** Step 4: the text is being uploaded under the real name. */
+    UPLOAD_REPLACEMENT,
+
+    /** Step 5: the real name holds the text, and the copy is being deleted. */
+    DELETE_COPY,
 }
 
 /** The SHA-256 of [bytes], in lower-case hex digits. */
@@ -114,6 +171,10 @@ class DraftStore(noBackupFiles: File) {
 
     suspend fun listFor(serverId: String): List<Draft> =
         exclusively { folders().mapNotNull(::read).filter { it.serverId == serverId } }
+
+    /** The drafts of all servers whose guarded replace was interrupted, for example because the app was killed. */
+    suspend fun listUnfinishedReplaces(): List<Draft> =
+        exclusively { folders().mapNotNull(::read).filter { it.unfinishedReplace != null } }
 
     /** Replaces the text. Does nothing and returns null if the draft was deleted. */
     suspend fun updateText(id: String, text: String): Draft? =
@@ -186,6 +247,7 @@ class DraftStore(noBackupFiles: File) {
                 it.fd.sync()
             }
             Files.move(unfinished.toPath(), folder.resolve(DRAFT_FILE).toPath(), StandardCopyOption.ATOMIC_MOVE)
+            sync(folder)
         } catch (e: IOException) {
             unfinished.delete()
             // Only succeeds if it is empty, because there is no earlier version of the draft.
@@ -193,6 +255,15 @@ class DraftStore(noBackupFiles: File) {
             throw ServerException(ServerError.CannotStore, e)
         }
         return current
+    }
+
+    /** Otherwise a power failure could bring back the last version, which does not know what a save was about to do. */
+    private fun sync(folder: File) {
+        try {
+            FileChannel.open(folder.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        } catch (_: IOException) {
+            // Not every file system can do this. The draft is stored anyway.
+        }
     }
 
     private fun Draft.differsFromBaseline(): Boolean =

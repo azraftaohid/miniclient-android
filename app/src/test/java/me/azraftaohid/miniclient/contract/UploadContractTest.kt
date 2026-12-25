@@ -3,6 +3,9 @@ package me.azraftaohid.miniclient.contract
 import java.io.InputStream
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerError
@@ -40,7 +43,7 @@ class UploadContractTest(private val version: MiniserveVersion) {
                 for ((name, bytes) in files) {
                     val sent = AtomicLong()
                     val file = UploadFile.prepare(name) { bytes.inputStream() }
-                    assertEquals(ChangeResult.CONFIRMED, api.upload(pathOf("sub"), file, sent::set))
+                    assertEquals(ChangeResult.CONFIRMED, api.upload(pathOf("sub"), file, onProgress = sent::set))
                     assertArrayEquals(name, bytes, folder.root.resolve("sub/$name").readBytes())
                     assertEquals(bytes.size.toLong(), sent.get())
                 }
@@ -85,6 +88,29 @@ class UploadContractTest(private val version: MiniserveVersion) {
             output.write(head.toByteArray())
             // The server ignores an upload that ends before it has started to store it.
             output.write(ByteArray(5_000_000))
+        }
+    }
+
+    /**
+     * The server collects an upload in another folder, and deletes that file when the upload fails. But it never gets
+     * there if the connection is reset instead of closed.
+     */
+    @Test
+    fun `uploads that the app cancels leave nothing on the server`() {
+        val served = folder.newFolder("served")
+        val temporary = folder.newFolder("temporary")
+        MiniserveProcess.start(version, served, "-u", "--temp-directory", temporary.path).use { server ->
+            runBlocking {
+                val file = UploadFile.prepare("a.bin") { Zeros(200_000_000) }
+                repeat(5) {
+                    launch(Dispatchers.IO) {
+                        // More than all buffers on the way can hold, so the server has stored some of it.
+                        server.api().upload(RemotePath.ROOT, file) { sent -> if (sent > 50_000_000) cancel() }
+                    }.join()
+                }
+            }
+            awaitTrue { temporary.list()?.size == 0 }
+            assertEquals(emptyList<String>(), served.list()?.toList())
         }
     }
 
