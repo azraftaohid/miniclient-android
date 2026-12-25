@@ -101,6 +101,9 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.androidx.media3.datasource.okhttp)
+  implementation(libs.androidx.media3.exoplayer)
+  implementation(libs.androidx.media3.ui.compose)
   implementation(libs.androidx.navigation.compose)
   implementation(libs.jsoup)
   implementation(libs.kotlinx.coroutines.android)
@@ -118,6 +121,7 @@ dependencies {
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.okhttp.mockwebserver3)
+  androidTestImplementation(libs.okhttp.tls)
 
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)

@@ -274,7 +274,7 @@ class SaveQuestionsTest {
         val viewer = onMain {
             ViewerViewModel(
                 "a", path("a.txt"), app.files, PreviewFolder(folder.root.resolve("preview")), app.servers, app.settings,
-                app.drafts, app.transfers,
+                app.drafts, app.transfers, { _, _ -> error("Not a media file") },
             ) { null }
         }
         fun shown() = runBlocking {

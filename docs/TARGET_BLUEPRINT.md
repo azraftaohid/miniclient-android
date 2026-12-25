@@ -362,6 +362,7 @@ miniclient-android/
 │       │       ├── MiniClientApp.kt      Application; owns AppGraph
 │       │       ├── AppGraph.kt           creates long-lived objects
 │       │       ├── MainActivity.kt
+│       │       ├── MediaPlayers.kt       players that read through a server's own client
 │       │       ├── ServerRemover.kt      deletes everything stored for a server
 │       │       ├── core/
 │       │       │   ├── RemotePath.kt         RemotePath, RemoteRef(serverId, path)

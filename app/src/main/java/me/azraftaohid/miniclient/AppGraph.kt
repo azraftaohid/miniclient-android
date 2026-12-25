@@ -34,6 +34,7 @@ class AppGraph(context: Context) {
     val previews = PreviewFolder(previewRoot)
     val drafts = DraftStore(context.noBackupFilesDir)
     val files = RemoteFiles(servers, passwords, httpClients)
+    val players = MediaPlayers(context, files)
 
     /** Never cancelled, so that a save or transfer goes on when its screen is closed (`EDIT-08`). */
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -315,8 +315,8 @@ class RemoteFiles(
     }
 
     /**
-     * Everything needed to send or receive the bytes of [path]. Only for `transfers`, which streams them itself
-     * (Blueprint section 4.2, rule 4). Everyone else uses the other functions.
+     * Everything needed to send or receive the bytes of [path]. Only for `transfers` and the media player, which
+     * stream them themselves (Blueprint section 4.2, rule 4). Everyone else uses the other functions.
      *
      * @param isFolder whether [path] is a folder. Otherwise it is a file as in [fileInfo].
      */

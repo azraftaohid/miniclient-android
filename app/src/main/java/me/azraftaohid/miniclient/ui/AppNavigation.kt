@@ -224,7 +224,7 @@ private fun Screens(
             val viewModel = viewModel {
                 ViewerViewModel(
                     route.serverId, route.path, graph.files, graph.previews, graph.servers, graph.settings, graph.drafts,
-                    graph.transfers,
+                    graph.transfers, graph.players::open,
                 )
             }
             val navigation = remember(navController, entry) {

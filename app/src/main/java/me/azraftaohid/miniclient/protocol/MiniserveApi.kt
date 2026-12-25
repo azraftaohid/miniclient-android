@@ -18,6 +18,7 @@ import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.core.percentDecodeOrNull
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType
@@ -83,6 +84,15 @@ class Download internal constructor(val info: FileInfo, val position: Long?, pri
         }
     }
 }
+
+/**
+ * One file for a player, which decides itself which parts of it to read, and when.
+ *
+ * @property url contains no password (`INV-1`)
+ * @property calls for requests to [url] only. They fail with a [ServerException] unless the answer is the file, or a
+ *   part of it (`INV-19`). If the connection breaks while the content is read, any [IOException] is possible.
+ */
+class FileStream internal constructor(val url: String, val calls: Call.Factory)
 
 /**
  * Every request to one miniserve. All functions throw [ServerException] if they fail.
@@ -216,6 +226,27 @@ class MiniserveApi(
                 read(download)
             }
         }
+    }
+
+    /** Lets a player read [file] by itself, with the same password and certificate rules as every other request. */
+    fun streamFile(file: RemotePath): FileStream {
+        val url = urlOf(root.segments + file.segments)
+        val checked = client.newBuilder()
+        // The first interceptor sees only the last answer, after the redirects.
+        checked.interceptors().add(0) { chain ->
+            explainFailures {
+                val response = chain.proceed(chain.request())
+                try {
+                    // 416 only says that there is nothing after the position.
+                    if (response.code != 416) response.throwIfNotFile(url, mayBeRest = true)
+                } catch (e: IOException) {
+                    response.close()
+                    throw e
+                }
+                response
+            }
+        }
+        return FileStream(url.newBuilder().addQueryParameter("download", "true").build().toString(), checked.build())
     }
 
     /** Asks for the file itself (`B-14`) without compression (`B-13`). */

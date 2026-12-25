@@ -30,6 +30,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,6 +122,7 @@ private fun Content(
         is ImageContent ->
             ZoomableImage(remember(content) { content.image.asImageBitmap() }, state.name, background = Color.Black)
         is PdfContent -> PdfView(content.pages)
+        is MediaContent -> key(content) { MediaView(content.player, state.name, content.mimeType) }
         is OtherContent -> OtherFileCard(
             state.name, content, isOpening = state.link != null, viewModel::acceptOffer,
             onOpenInBrowser = { viewModel.requestLink(LinkTarget.BROWSER) }, onDownload,

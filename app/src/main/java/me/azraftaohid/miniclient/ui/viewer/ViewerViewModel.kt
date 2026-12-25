@@ -3,6 +3,7 @@ package me.azraftaohid.miniclient.ui.viewer
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.Player
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,6 +14,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -57,6 +62,13 @@ internal class MarkdownContent(val source: MarkdownSource, val isTooLarge: Boole
 internal class ImageContent(val image: Bitmap) : ViewerContent
 
 internal class PdfContent(val pages: PdfPages) : ViewerContent
+
+/**
+ * Audio or video.
+ *
+ * @property player reads the file as needed, and is released when the content is replaced or the viewer closes
+ */
+internal class MediaContent(val player: Player, val mimeType: String) : ViewerContent
 
 /**
  * A file that is not shown, because of its type or for another [reason].
@@ -143,6 +155,7 @@ internal data class ViewerState(
 /**
  * One open file. It is read once, when this is created, and not again after a rotation (`INV-23`).
  *
+ * @param openPlayer prepares a player, which does not start by itself. Called on the main thread.
  * @param openPdf returns null if the PDF cannot be shown
  */
 internal class ViewerViewModel(
@@ -154,6 +167,7 @@ internal class ViewerViewModel(
     private val settings: SettingsStore,
     drafts: DraftStore,
     private val transfers: TransferEngine,
+    private val openPlayer: suspend (serverId: String, RemotePath) -> Player,
     private val openPdf: (File) -> PdfPages? = PdfPages::openOrNull,
 ) : ViewModel() {
     val editor = EditorLauncher(drafts, viewModelScope)
@@ -239,8 +253,8 @@ internal class ViewerViewModel(
                 ViewerKind.MARKDOWN -> loadText(info, isMarkdown = true)
                 ViewerKind.IMAGE -> loadImage(info)
                 ViewerKind.PDF -> loadPdf(info)
-                // S-26 plays audio and video.
-                ViewerKind.MEDIA, ViewerKind.OTHER -> showOther(info)
+                ViewerKind.MEDIA -> loadMedia(info)
+                ViewerKind.OTHER -> showOther(info)
             }
         } catch (e: ServerException) {
             // Reading the same file again would not help.
@@ -324,6 +338,24 @@ internal class ViewerViewModel(
             "needs as much free space on this phone.",
         PreviewOffer.PREVIEW_LARGE_PDF,
     )
+
+    /** Keeps the player until this ViewModel is closed, the server is deleted, or the file turns out to be unplayable. */
+    private suspend fun loadMedia(info: RemoteFileInfo) {
+        val player = openPlayer(serverId, path)
+        val isUnplayable = try {
+            show { it.copy(content = MediaContent(player, FileTypes.mimeType(info.name, info.contentType))) }
+            // The player holds the server's password (`INV-8`).
+            val deletion = servers.servers.filter { all -> all.none { it.id == serverId } }.map { false }
+            merge(deletion, player.unplayable().map { true }).first()
+        } finally {
+            player.release()
+        }
+        if (isUnplayable) {
+            showOther(info, "This file is damaged, or this phone cannot play its format.")
+        } else {
+            show { it.copy(isClosed = true, content = null) }
+        }
+    }
 
     fun toggleWordWrap() = current.update { it.copy(wordWrap = it.wordWrap != true) }
 

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.PlaybackException
 import java.util.Collections
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,7 @@ class ViewerViewModelTest {
     private val requests = Collections.synchronizedList(mutableListOf<String>())
     private var answer: (RecordedRequest) -> MockResponse = { file("hello\n") }
     private lateinit var app: BrowseSetup
+    private val player = FakePlayer()
 
     private val previewRoot by lazy { folder.root.resolve("preview") }
     private val previews by lazy { PreviewFolder(previewRoot) }
@@ -91,7 +93,7 @@ class ViewerViewModelTest {
     private fun open(vararg path: String = arrayOf("docs", "a.txt")): ViewerViewModel {
         val factory = viewModelFactory {
             initializer {
-                ViewerViewModel("a", RemotePath(path.toList()), app.files, previews, app.servers, app.settings, app.drafts, app.transfers) { null }
+                ViewerViewModel("a", RemotePath(path.toList()), app.files, previews, app.servers, app.settings, app.drafts, app.transfers, { _, _ -> player.player }) { null }
             }
         }
         return ViewModelProvider.create(store, factory)[ViewerViewModel::class]
@@ -348,8 +350,55 @@ class ViewerViewModelTest {
         }
         assertEquals(OtherContent("application/x-thing", 1536), open("data.bin").awaitOther())
         store.clear()
-        assertEquals(OtherContent("audio/mpeg", 1536), open("song.mp3").awaitOther())
+        assertEquals(OtherContent("application/zip", 1536), open("a.zip").awaitOther())
         assertEquals(listOf("HEAD", "HEAD"), methods)
+    }
+
+    // Audio and video
+
+    private fun openMedia(): ViewerViewModel {
+        answer = { file("x") }
+        val viewModel = open("docs", "song.mp3")
+        val content = viewModel.await { it.content != null }.content as MediaContent
+        assertSame(player.player, content.player)
+        assertEquals("audio/mpeg", content.mimeType)
+        assertEquals(0, player.releases)
+        return viewModel
+    }
+
+    @Test
+    fun `leaving releases the player at once`() {
+        openMedia()
+        assertEquals("The player asks for the content itself", listOf("/docs/song.mp3"), requests)
+        store.clear()
+        assertEquals(1, player.releases)
+    }
+
+    @Test
+    fun `reading the file again releases the old player`() {
+        val viewModel = openMedia()
+        viewModel.load()
+        awaitTrue(5_000) { player.releases == 1 }
+        viewModel.await { it.content is MediaContent }
+        assertEquals(1, player.releases)
+    }
+
+    @Test
+    fun `deleting the server releases the player`() {
+        val viewModel = openMedia()
+        runBlocking { app.servers.delete("a") }
+        assertNull(viewModel.await { it.isClosed }.content)
+        assertEquals(1, player.releases)
+    }
+
+    @Test
+    fun `a damaged file is described, but a lost connection keeps the player`() {
+        val viewModel = openMedia()
+        player.fail(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+        assertTrue(viewModel.state.value.content is MediaContent)
+        player.fail(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)
+        assertTrue(checkNotNull(viewModel.awaitOther().reason).startsWith("This file is damaged"))
+        assertEquals(1, player.releases)
     }
 
     @Test

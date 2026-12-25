@@ -400,12 +400,12 @@ class MediaViewTest {
 
     @Test
     fun otherTypesAreDescribed() {
-        files["/song.mp3"] = { file(ByteArray(2048), "audio/mpeg") }
+        files["/app.apk"] = { file(ByteArray(2048), "application/octet-stream") }
         ActivityScenario.launch(MainActivity::class.java).use {
-            open("/song.mp3")
-            waitForText("other_file_facts", "2.0 KiB • audio/mpeg")
+            open("/app.apk")
+            waitForText("other_file_facts", "2.0 KiB • application/vnd.android.package-archive")
             waitFor(hasTestTag("open_in_browser"))
-            assertEquals(0, count("GET /song.mp3"))
+            assertEquals(0, count("GET /app.apk"))
         }
     }
 
