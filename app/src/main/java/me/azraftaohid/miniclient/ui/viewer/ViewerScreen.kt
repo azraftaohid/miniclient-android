@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.WrapText
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,28 +45,35 @@ import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
 import me.azraftaohid.miniclient.ui.common.rememberBrowser
+import me.azraftaohid.miniclient.ui.editor.EditorLaunchDialogs
 import me.azraftaohid.miniclient.ui.markdown.MarkdownView
 
-/** What links in a document can open. */
-internal class DocumentLinks(val openFile: (RemotePath) -> Unit, val openFolder: (RemotePath) -> Unit)
+/** What the viewer, and links in a document, can open. The editor belongs to a draft ID. */
+internal class ViewerNavigation(
+    val openFile: (RemotePath) -> Unit,
+    val openFolder: (RemotePath) -> Unit,
+    val openEditor: (String) -> Unit,
+)
 
 /**
  * Shows one file.
  *
- * @param links for Markdown
  * @param onDownload null until the app can download files (S-21)
  */
 @Composable
 internal fun ViewerScreen(
     viewModel: ViewerViewModel,
     onBack: () -> Unit,
-    links: DocumentLinks,
+    navigation: ViewerNavigation,
     modifier: Modifier = Modifier,
     onDownload: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(enabled = state.find != null, onBack = viewModel::closeFind)
     UseLink(state.link, viewModel::finishLink)
+    // Not while another screen covers this one, because a save can change the file more than once.
+    LaunchedEffect(state.isOutdated) { if (state.isOutdated) viewModel.load() }
+    EditorLaunchDialogs(viewModel.editor, navigation.openEditor)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -76,7 +84,7 @@ internal fun ViewerScreen(
             if (state.isClosed) {
                 EmptyState("Server deleted", "This file was on a server that you have deleted.")
             } else {
-                Content(state, viewModel, links, onDownload)
+                Content(state, viewModel, navigation, onDownload)
             }
             state.failure?.let {
                 // The folder screen can update the address and ask for a password.
@@ -96,7 +104,7 @@ internal fun ViewerScreen(
 private fun Content(
     state: ViewerState,
     viewModel: ViewerViewModel,
-    links: DocumentLinks,
+    navigation: ViewerNavigation,
     onDownload: (() -> Unit)?,
 ) {
     when (val content = state.content) {
@@ -104,7 +112,7 @@ private fun Content(
         is TextContent -> if (content.markdown == null) {
             Source(state, content, viewModel)
         } else {
-            MarkdownTabs(state, content, content.markdown, viewModel, links)
+            MarkdownTabs(state, content, content.markdown, viewModel, navigation)
         }
         is ImageContent ->
             ZoomableImage(remember(content) { content.image.asImageBitmap() }, state.name, background = Color.Black)
@@ -127,7 +135,7 @@ private fun MarkdownTabs(
     content: TextContent,
     markdown: MarkdownContent,
     viewModel: ViewerViewModel,
-    links: DocumentLinks,
+    navigation: ViewerNavigation,
 ) {
     Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(state.tab.ordinal) {
@@ -148,7 +156,7 @@ private fun MarkdownTabs(
                 Modifier.testTag("markdown_too_large"),
             )
             else -> MarkdownView(
-                content.rows.text, markdown.source, links.openFile, links.openFolder, Modifier.fillMaxSize(),
+                content.rows.text, markdown.source, navigation.openFile, navigation.openFolder, Modifier.fillMaxSize(),
             )
         }
     }
@@ -176,6 +184,11 @@ private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack:
                     modifier = Modifier.testTag("viewer_wrap"),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.WrapText, contentDescription = "Wrap long lines")
+                }
+            }
+            if (state.canEdit) {
+                IconButton(viewModel::edit, Modifier.testTag("viewer_edit")) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Edit")
                 }
             }
             if (!state.isClosed) {

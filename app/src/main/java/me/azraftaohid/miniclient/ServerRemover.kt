@@ -28,7 +28,7 @@ class ServerRemover(
 ) {
     /** What [remove] would delete in addition to the server itself. There are no transfers yet. */
     suspend fun belongingsOf(serverId: String): ServerBelongings =
-        ServerBelongings(drafts = drafts.listFor(serverId).size, transfers = 0)
+        ServerBelongings(drafts = drafts.listFor(serverId).count { it.hasWork }, transfers = 0)
 
     /** Forgets the client of a server, with its password and approved certificate. Call this before changing them. */
     suspend fun forgetClient(server: ServerProfile) = clients.evict(passwords.accessTo(server))

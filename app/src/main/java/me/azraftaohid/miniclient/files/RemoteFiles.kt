@@ -139,6 +139,9 @@ class RemoteFiles(
     /** By server ID. Only a folder's page tells where the root is (`B-4`). */
     private val roots = ConcurrentHashMap<String, KnownRoot>()
 
+    /** Whether the server accepts uploads, by the folders that were opened. */
+    private val uploadFolders = ConcurrentHashMap<RemoteRef, Boolean>()
+
     /** What is known about folder sizes, by server ID. */
     private val sizeSupport = ConcurrentHashMap<String, SizeSupport>()
 
@@ -154,23 +157,41 @@ class RemoteFiles(
     /** The folders whose content has changed. Every open view of such a folder reloads (`INV-26`). */
     val changedFolders: SharedFlow<RemoteRef> = changes.asSharedFlow()
 
+    private val fileChanges = MutableSharedFlow<RemoteRef>(extraBufferCapacity = 64)
+
+    /** The files that this app has uploaded or deleted, or tried to. An open view of one is outdated (`EDIT-02`). */
+    val changedFiles: SharedFlow<RemoteRef> = fileChanges.asSharedFlow()
+
     suspend fun announceChange(folder: RemoteRef) = changes.emit(folder)
 
     /** Forgets what the server could do before. Call this whenever the user connects to it. */
     fun startConnection(serverId: String) {
         sizeSupport.remove(serverId)
+        uploadFolders.keys.removeIf { it.serverId == serverId }
     }
 
     /** @param folder null opens the server's saved address (`A-15`) */
     suspend fun open(serverId: String, folder: RemotePath?, sorting: Sorting): RemotePage {
         val server = find(serverId)
         val address = server.address
-        if (folder == null) return openAddress(server, sorting).toRemotePage(address)
+        if (folder == null) return openAddress(server, sorting).toRemotePage(address).also { rememberUploads(server, it) }
         val root = findRoot(server)
         val page = apiFor(server, root).openFolder(folder, sorting)
         rememberRoot(server, page)
         return page.toRemotePage(address.copy(path = RemotePath(root.segments + folder.segments)))
+            .also { rememberUploads(server, it) }
     }
+
+    private fun rememberUploads(server: ServerProfile, page: RemotePage) {
+        if (page is RemotePage.Folder) uploadFolders[RemoteRef(server.id, page.path)] = page.canUpload
+    }
+
+    /** Whether the server accepts uploads to [folder], or null if the app has not opened it since it connected. */
+    fun knownUploadPermission(folder: RemoteRef): Boolean? = uploadFolders[folder]
+
+    /** Like [knownUploadPermission], but opens the folder if necessary. */
+    suspend fun canUploadTo(folder: RemoteRef): Boolean = knownUploadPermission(folder)
+        ?: ((open(folder.serverId, folder.path, Sorting()) as? RemotePage.Folder)?.canUpload == true)
 
     /**
      * Asks for a file's name, type and size. The name is the server's own, because an address that leads to a file
@@ -330,7 +351,7 @@ class RemoteFiles(
      */
     suspend fun deleteEntry(serverId: String, item: RemotePath, lookedAt: Long? = null) {
         val parent = requireNotNull(item.parent) { "The server's root cannot be deleted" }
-        change(serverId, parent) { it.delete(item, lookedAt) }
+        change(serverId, parent, item) { it.delete(item, lookedAt) }
     }
 
     /**
@@ -350,20 +371,32 @@ class RemoteFiles(
         lookedAt: Long = System.currentTimeMillis(),
     ) {
         val parent = requireNotNull(file.parent) { "The server's root is not a file" }
-        change(serverId, parent) { api ->
+        change(serverId, parent, file) { api ->
             val result = api.upload(parent, UploadFile.of(file.segments.last(), content), lookedAt)
             if (result == ChangeResult.UNCONFIRMED) throw ServerException(ServerError.NotConfirmed)
         }
     }
 
-    /** After a failure too, nobody knows what the server did. Then the folder shows it (`B-19`). */
-    private suspend fun change(serverId: String, folder: RemotePath, block: suspend (MiniserveApi) -> Unit) {
+    /**
+     * After a failure too, nobody knows what the server did. Then the folder shows it (`B-19`).
+     *
+     * @param file what is changed, if an open view can show it
+     */
+    private suspend fun change(
+        serverId: String,
+        folder: RemotePath,
+        file: RemotePath? = null,
+        block: suspend (MiniserveApi) -> Unit,
+    ) {
         val server = find(serverId)
         val api = apiFor(server, findRoot(server))
         try {
             block(api)
         } finally {
-            withContext(NonCancellable) { announceChange(RemoteRef(serverId, folder)) }
+            withContext(NonCancellable) {
+                file?.let { fileChanges.emit(RemoteRef(serverId, it)) }
+                announceChange(RemoteRef(serverId, folder))
+            }
         }
     }
 

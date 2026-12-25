@@ -18,6 +18,7 @@ import me.azraftaohid.miniclient.storage.allFiles
 import me.azraftaohid.miniclient.storage.newKey
 import me.azraftaohid.miniclient.storage.withStores
 import me.azraftaohid.miniclient.ui.BrowseRoute
+import me.azraftaohid.miniclient.ui.EditorRoute
 import me.azraftaohid.miniclient.ui.ServersRoute
 import me.azraftaohid.miniclient.ui.SettingsRoute
 import me.azraftaohid.miniclient.ui.TransfersRoute
@@ -46,6 +47,7 @@ class NoSecretsTest {
         ServersRoute.serializer(),
         BrowseRoute.serializer(),
         ViewerRoute.serializer(),
+        EditorRoute.serializer(),
         TransfersRoute.serializer(),
         SettingsRoute.serializer(),
     ).map { it.descriptor }

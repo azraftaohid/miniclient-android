@@ -23,6 +23,7 @@ import me.azraftaohid.miniclient.protocol.redirect
 import me.azraftaohid.miniclient.protocol.trusting
 import me.azraftaohid.miniclient.servers.ConnectionResult
 import me.azraftaohid.miniclient.servers.passwordNeeded
+import me.azraftaohid.miniclient.ui.common.nameProblem
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -436,7 +437,7 @@ class BrowseViewModelTest {
 
     @Test
     fun `names that miniserve reads differently are refused while typing`() {
-        listOf("", "new folder", "a%2Fb", ".hidden", "ü").forEach { assertNull(it, folderNameProblem(it)) }
-        listOf("a/b", "a\\b", ".", "..").forEach { assertNotNull(it, folderNameProblem(it)) }
+        listOf("", "new folder", "a%2Fb", ".hidden", "ü").forEach { assertNull(it, nameProblem(it)) }
+        listOf("a/b", "a\\b", ".", "..").forEach { assertNotNull(it, nameProblem(it)) }
     }
 }

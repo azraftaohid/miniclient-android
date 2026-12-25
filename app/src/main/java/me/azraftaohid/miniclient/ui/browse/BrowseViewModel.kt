@@ -15,11 +15,13 @@ import kotlinx.coroutines.launch
 import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
+import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.core.ViewerKind
+import me.azraftaohid.miniclient.editing.DraftStore
 import me.azraftaohid.miniclient.files.RemoteEntry
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.files.RemotePage
@@ -32,6 +34,7 @@ import me.azraftaohid.miniclient.servers.ServerSaver
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.servers.VerifiedServer
 import me.azraftaohid.miniclient.storage.SettingsStore
+import me.azraftaohid.miniclient.ui.editor.EditorLauncher
 import me.azraftaohid.miniclient.ui.markdown.MarkdownSource
 
 /**
@@ -120,7 +123,10 @@ class BrowseViewModel(
     private val settings: SettingsStore,
     private val connector: ServerConnector,
     private val saver: ServerSaver,
+    drafts: DraftStore,
 ) : ViewModel() {
+    internal val editor = EditorLauncher(drafts, viewModelScope)
+
     private val current = MutableStateFlow(BrowseState(isClosed = serverId == null, path = folder))
     val state: StateFlow<BrowseState> = current.asStateFlow()
 
@@ -385,6 +391,19 @@ class BrowseViewModel(
             ensureActive()
             current.update { it.copy(action = error?.let(failed)) }
         }
+    }
+
+    // Editing
+
+    /** Starts a new text file in this folder. */
+    fun createFile() {
+        val folder = current.value.page as? RemotePage.Folder ?: return
+        editor.createFile(RemoteRef(serverId ?: return, folder.path), folder.entries.mapTo(mutableSetOf()) { it.name })
+    }
+
+    fun edit(entry: RemoteEntry) {
+        val folder = current.value.page as? RemotePage.Folder ?: return
+        editor.edit(RemoteRef(serverId ?: return, folder.path.child(entry.name)), entry.isSymlink)
     }
 
     // Sorting and filtering

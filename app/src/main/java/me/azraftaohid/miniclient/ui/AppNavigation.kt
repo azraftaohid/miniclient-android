@@ -1,5 +1,6 @@
 package me.azraftaohid.miniclient.ui
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -50,16 +51,19 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.Serializable
 import me.azraftaohid.miniclient.AppGraph
 import me.azraftaohid.miniclient.core.RemotePath
+import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.ui.browse.BrowseNavigation
 import me.azraftaohid.miniclient.ui.browse.BrowseScreen
 import me.azraftaohid.miniclient.ui.browse.BrowseViewModel
+import me.azraftaohid.miniclient.ui.editor.EditorScreen
+import me.azraftaohid.miniclient.ui.editor.EditorViewModel
 import me.azraftaohid.miniclient.ui.servers.ServersScreen
 import me.azraftaohid.miniclient.ui.servers.ServersViewModel
 import me.azraftaohid.miniclient.ui.settings.SettingsScreen
 import me.azraftaohid.miniclient.ui.settings.SettingsViewModel
 import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 import me.azraftaohid.miniclient.ui.transfers.TransfersScreen
-import me.azraftaohid.miniclient.ui.viewer.DocumentLinks
+import me.azraftaohid.miniclient.ui.viewer.ViewerNavigation
 import me.azraftaohid.miniclient.ui.viewer.ViewerScreen
 import me.azraftaohid.miniclient.ui.viewer.ViewerViewModel
 
@@ -96,6 +100,10 @@ data class ViewerRoute(val serverId: String, val file: String) : Route {
     val path: RemotePath get() = requireNotNull(RemotePath.decodeOrNull(file)) { "Not a path" }
 }
 
+/** One open editor, in the history of the Browse tab. The draft knows its server and file. */
+@Serializable
+data class EditorRoute(val draftId: String) : Route
+
 @Serializable
 data object TransfersRoute : Route
 
@@ -123,11 +131,18 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
     val navController = rememberNavController()
     val entry by navController.currentBackStackEntryAsState()
     val selected = entry?.destination?.let { screen ->
-        if (screen.hasRoute<ViewerRoute>()) Tab.BROWSE else Tab.entries.find { screen.hasRoute(it.route::class) }
+        if (screen.hasRoute<ViewerRoute>() || screen.hasRoute<EditorRoute>()) Tab.BROWSE else Tab.entries.find { screen.hasRoute(it.route::class) }
     }
     val scrollToTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val select = { tab: Tab ->
-        if (tab == Tab.BROWSE && selected == Tab.BROWSE) navController.returnToTop(scrollToTop) else navController.open(tab)
+        when {
+            tab != Tab.BROWSE || selected != Tab.BROWSE -> navController.open(tab)
+            // Closes the editor, which first asks about unsaved changes.
+            entry?.destination?.hasRoute<EditorRoute>() == true -> back?.onBackPressed()
+            else -> navController.returnToTop(scrollToTop)
+        }
+        Unit
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -174,7 +189,7 @@ private fun Screens(
             val viewModel = viewModel {
                 BrowseViewModel(
                     route.serverId, route.path, graph.files, graph.servers, graph.passwords, graph.settings,
-                    graph.connector, graph.serverSaver,
+                    graph.connector, graph.serverSaver, graph.drafts,
                 )
             }
             val navigation = remember(navController, entry) { navController.browseFrom(entry, route) }
@@ -183,16 +198,32 @@ private fun Screens(
         composable<ViewerRoute> { entry ->
             val route = entry.toRoute<ViewerRoute>()
             val viewModel = viewModel {
-                ViewerViewModel(route.serverId, route.path, graph.files, graph.previews, graph.servers, graph.settings)
-            }
-            val links = remember(navController, entry) {
-                val open = { target: Route -> navController.ifCurrent(entry) { navController.navigate(target) } }
-                DocumentLinks(
-                    openFile = { open(ViewerRoute(route.serverId, it)) },
-                    openFolder = { open(BrowseRoute(route.serverId, it)) },
+                ViewerViewModel(
+                    route.serverId, route.path, graph.files, graph.previews, graph.servers, graph.settings, graph.drafts,
                 )
             }
-            ViewerScreen(viewModel, onBack = { navController.ifCurrent(entry) { navController.popBackStack() } }, links)
+            val navigation = remember(navController, entry) {
+                val open = { target: Route -> navController.ifCurrent(entry) { navController.navigate(target) } }
+                ViewerNavigation(
+                    openFile = { open(ViewerRoute(route.serverId, it)) },
+                    openFolder = { open(BrowseRoute(route.serverId, it)) },
+                    openEditor = { open(EditorRoute(it)) },
+                )
+            }
+            ViewerScreen(viewModel, onBack = { navController.ifCurrent(entry) { navController.popBackStack() } }, navigation)
+        }
+        composable<EditorRoute> { entry ->
+            val route = entry.toRoute<EditorRoute>()
+            val viewModel = viewModel {
+                EditorViewModel(
+                    route.draftId, graph.drafts, graph.files, graph.documentSaver, graph.servers, graph.settings,
+                )
+            }
+            EditorScreen(
+                viewModel,
+                onClose = { navController.ifCurrent(entry) { navController.popBackStack() } },
+                onView = { navController.ifCurrent(entry) { navController.replaceEditorByViewer(it) } },
+            )
         }
         composable<TransfersRoute> { TransfersScreen() }
         composable<SettingsRoute> { SettingsScreen(viewModel { SettingsViewModel(graph.settings, graph.servers) }) }
@@ -231,11 +262,20 @@ private fun NavHostController.ifCurrent(entry: NavBackStackEntry, action: () -> 
     if (currentBackStackEntry?.id == entry.id) action()
 }
 
+/** The editor may have been opened from the same viewer. */
+private fun NavHostController.replaceEditorByViewer(file: RemoteRef) {
+    val viewer = ViewerRoute(file.serverId, file.path)
+    popBackStack()
+    val below = currentBackStackEntry?.takeIf { it.destination.hasRoute<ViewerRoute>() }?.toRoute<ViewerRoute>()
+    if (below != viewer) navigate(viewer)
+}
+
 private fun NavHostController.browseFrom(entry: NavBackStackEntry, route: BrowseRoute): BrowseNavigation {
     val serverId = route.serverId.orEmpty()
     return BrowseNavigation(
         openFolder = { path -> ifCurrent(entry) { navigate(BrowseRoute(serverId, path)) } },
         openFile = { path -> ifCurrent(entry) { navigate(ViewerRoute(serverId, path)) } },
+        openEditor = { draftId -> ifCurrent(entry) { navigate(EditorRoute(draftId)) } },
         openAncestor = { path, startPath ->
             ifCurrent(entry) {
                 // Its entry still has the scroll position (`N-3`). There is none if the saved address is further down.

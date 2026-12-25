@@ -130,6 +130,10 @@ sealed interface ServerError {
 
     // Changes
 
+    data object UploadsNotAllowed : ServerError {
+        override val message get() = "The server does not accept changes in this folder."
+    }
+
     /** An item with this name exists, and the server or the app refuses to replace it. */
     data class NameTaken(val name: String) : ServerError {
         override val message get() = "\"$name\" already exists in this folder."

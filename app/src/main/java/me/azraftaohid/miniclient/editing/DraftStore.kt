@@ -30,6 +30,8 @@ import me.azraftaohid.miniclient.core.TextDocument
  * @property baselineSha256 the content that the file had on the server when it was opened or last saved, or null if
  *   the text was never on the server
  * @property isSymlink whether the server marked the file as a symlink, which is never overwritten (`B-17`)
+ * @property isLoaded false until the editor has read the file completely. Until then, [document] is empty, and nothing
+ *   may be saved (`INV-11`).
  * @property isDirty whether the text differs from the version with [baselineSha256]. [DraftStore] sets it. A draft
  *   without changes can still have one of the next three properties, and must not simply be deleted then.
  * @property activeSave the normal save that has begun and is not known to have finished
@@ -47,13 +49,18 @@ data class Draft(
     val document: TextDocument,
     val baselineSha256: String? = null,
     val isSymlink: Boolean = false,
+    val isLoaded: Boolean = true,
     val isDirty: Boolean = false,
     val activeSave: ActiveSave? = null,
     val unfinishedReplace: ActiveSave? = null,
     val leftovers: List<RemotePath> = emptyList(),
     val changedAt: Long = 0,
 ) {
-    val isNewFile: Boolean get() = baselineSha256 == null
+    val isNewFile: Boolean get() = isLoaded && baselineSha256 == null
+
+    /** Whether something would be lost or forgotten without this draft. */
+    val hasWork: Boolean
+        get() = isDirty || activeSave != null || unfinishedReplace != null || leftovers.isNotEmpty()
 }
 
 /**
@@ -162,12 +169,29 @@ class DraftStore(noBackupFiles: File) {
         write(Draft(id, file.serverId, file.path, document, baselineSha256, isSymlink))
     }
 
+    /**
+     * A draft for a file that the editor still has to read, with [loaded].
+     *
+     * @param isSymlink whether the server marks the file as a symlink
+     */
+    suspend fun createUnloaded(file: RemoteRef, isSymlink: Boolean): Draft = exclusively {
+        val id = UUID.randomUUID().toString()
+        write(Draft(id, file.serverId, file.path, TextDocument(""), isSymlink = isSymlink, isLoaded = false))
+    }
+
+    /** Stores the content of the draft's file. Returns null if the draft was deleted. */
+    suspend fun loaded(id: String, document: TextDocument, baselineSha256: String): Draft? =
+        update(id) { it.copy(document = document, baselineSha256 = baselineSha256, isLoaded = true) }
+
     /** Returns null if there is no such draft, or it is damaged. */
     suspend fun find(id: String): Draft? = exclusively { read(folderOf(id)) }
 
-    /** The draft of [file]. After a Save As there can be several, and then this is the one changed last. */
-    suspend fun findFor(file: RemoteRef): Draft? =
-        listFor(file.serverId).filter { it.path == file.path }.maxByOrNull { it.changedAt }
+    /**
+     * The draft of a server that [matches] and must not be lost, or null. After a Save As, a file can have several.
+     * Then this is the one changed last.
+     */
+    suspend fun findWork(serverId: String, matches: (Draft) -> Boolean): Draft? =
+        listFor(serverId).filter { it.hasWork && matches(it) }.maxByOrNull { it.changedAt }
 
     suspend fun listFor(serverId: String): List<Draft> =
         exclusively { folders().mapNotNull(::read).filter { it.serverId == serverId } }
@@ -178,7 +202,10 @@ class DraftStore(noBackupFiles: File) {
 
     /** Replaces the text. Does nothing and returns null if the draft was deleted. */
     suspend fun updateText(id: String, text: String): Draft? =
-        update(id) { it.copy(document = it.document.copy(text = text)) }
+        update(id) {
+            check(it.isLoaded) { "The file has not been read yet" }
+            it.copy(document = it.document.copy(text = text))
+        }
 
     /**
      * Runs one update at a time, so that an editor and a save can change the same draft.
@@ -190,6 +217,14 @@ class DraftStore(noBackupFiles: File) {
 
     suspend fun delete(id: String) {
         exclusively { folderOf(id).deleteRecursively() }
+    }
+
+    /**
+     * Deletes the drafts that nobody needs. An editor that was closed by Android instead of the user leaves one. Call
+     * this only when no such editor can come back.
+     */
+    suspend fun deleteUnused() = exclusively {
+        for (folder in folders()) if (read(folder)?.hasWork == false) folder.deleteRecursively()
     }
 
     /**

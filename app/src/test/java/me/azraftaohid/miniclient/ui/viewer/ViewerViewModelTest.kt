@@ -91,7 +91,7 @@ class ViewerViewModelTest {
     private fun open(vararg path: String = arrayOf("docs", "a.txt")): ViewerViewModel {
         val factory = viewModelFactory {
             initializer {
-                ViewerViewModel("a", RemotePath(path.toList()), app.files, previews, app.servers, app.settings) { null }
+                ViewerViewModel("a", RemotePath(path.toList()), app.files, previews, app.servers, app.settings, app.drafts) { null }
             }
         }
         return ViewModelProvider.create(store, factory)[ViewerViewModel::class]

@@ -160,24 +160,47 @@ class DraftStoreTest {
     }
 
     @Test
-    fun `a draft is found by its file on its server`() = runBlocking {
-        assertNull(store.findFor(ref("a.txt")))
-        val first = create("a.txt")
-        create("b.txt")
-        val other = create("a.txt", serverId = "b")
+    fun `only a draft with work is found and kept`() = runBlocking {
+        suspend fun find(name: String, serverId: String = "a") =
+            store.findWork(serverId) { it.path == ref(name).path }?.id
 
-        assertEquals(first, store.findFor(ref("a.txt")))
-        assertEquals(other, store.findFor(ref("a.txt", serverId = "b")))
-        assertNull(store.findFor(ref("A.txt")))
-        assertNull(store.findFor(RemoteRef("a", RemotePath(listOf("a.txt")))))
+        val first = create("a.txt")
+        val other = create("a.txt", serverId = "b")
+        assertNull("Nothing was changed yet", find("a.txt"))
+        store.updateText(first.id, "new")
+        store.updateText(other.id, "new")
+        assertEquals(first.id, find("a.txt"))
+        assertEquals(other.id, find("a.txt", serverId = "b"))
+        assertNull(find("A.txt"))
 
         // A Save As can lead to a file that already has a draft.
         Thread.sleep(5)
         val second = create("a.txt")
-        assertEquals(second, store.findFor(ref("a.txt")))
-        Thread.sleep(5)
-        store.updateText(first.id, "newer")
-        assertEquals(first.id, store.findFor(ref("a.txt"))?.id)
+        store.updateText(second.id, "newest")
+        assertEquals(second.id, find("a.txt"))
+
+        // A finished text can still have a file on the server that only the draft knows.
+        val replaced = create("b.txt")
+        val progress = ActiveSave(SaveStep.DELETE_ORIGINAL, replaced.path, "0b", "0a", copy = ref("copy").path)
+        store.update(replaced.id) { it.withJournals(replace = progress) }
+        assertEquals(replaced.id, find("b.txt"))
+
+        create("c.txt")
+        store.createUnloaded(ref("d.txt"), isSymlink = false)
+        store.deleteUnused()
+        assertEquals(setOf(first.id, second.id, replaced.id), store.listFor("a").map { it.id }.toSet())
+    }
+
+    @Test
+    fun `a file that was not read yet has no text to store`() = runBlocking {
+        val draft = store.createUnloaded(ref("a.txt"), isSymlink = true)
+        assertFalse(draft.isLoaded || draft.hasWork || draft.isNewFile)
+        assertThrows(IllegalStateException::class.java) { runBlocking { store.updateText(draft.id, "") } }
+
+        val loaded = requireNotNull(store.loaded(draft.id, TextDocument("old"), sha256Of("old".toByteArray())))
+        assertTrue(loaded.isLoaded && loaded.isSymlink)
+        assertFalse(loaded.hasWork || loaded.isNewFile)
+        assertTrue(requireNotNull(store.updateText(draft.id, "new")).hasWork)
     }
 
     @Test

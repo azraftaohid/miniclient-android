@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerAddress
+import me.azraftaohid.miniclient.editing.DraftStore
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.protocol.ApprovedCertificate
 import me.azraftaohid.miniclient.protocol.HttpClients
@@ -32,6 +33,7 @@ internal class BrowseSetup(root: File, private val clients: HttpClients = HttpCl
     val servers = ServerStore(root, root, scope)
     val passwords = PasswordStore(root, SecretBox { key }, scope)
     val settings = SettingsStore(root, root, scope)
+    val drafts = DraftStore(root)
     val files = RemoteFiles(servers, passwords, clients)
 
     /** Saves the server with the ID `a`. */
@@ -49,6 +51,7 @@ internal class BrowseSetup(root: File, private val clients: HttpClients = HttpCl
         serverId, path, files, servers, passwords, settings,
         ServerConnector(clients) { listOf(InetAddress.getByName("192.168.1.5")) },
         ServerSaver(servers, passwords) { clients.evict(passwords.accessTo(it)) },
+        drafts,
     ).also(opened::add)
 
     override fun close() {

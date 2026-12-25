@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -41,12 +42,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
+import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.RemotePath
+import me.azraftaohid.miniclient.core.ViewerKind
 import me.azraftaohid.miniclient.files.RemoteEntry
 import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
 import me.azraftaohid.miniclient.ui.common.rememberCopier
+import me.azraftaohid.miniclient.ui.editor.EditorLaunchDialogs
 import me.azraftaohid.miniclient.ui.servers.ConnectionQuestion
 
 /**
@@ -54,11 +58,13 @@ import me.azraftaohid.miniclient.ui.servers.ConnectionQuestion
  *
  * @property openFolder shows a folder below the current one
  * @property openFile shows a file in the viewer
+ * @property openEditor shows the editor for a draft ID
  * @property openAncestor returns to a folder above. `startPath` is where the server's saved address is.
  */
 class BrowseNavigation(
     val openFolder: (RemotePath) -> Unit,
     val openFile: (RemotePath) -> Unit,
+    val openEditor: (String) -> Unit,
     val openAncestor: (path: RemotePath, startPath: RemotePath?) -> Unit,
 )
 
@@ -83,11 +89,7 @@ fun BrowseScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BrowseTopBar(state, viewModel, openAncestor) },
         floatingActionButton = {
-            if ((state.page as? RemotePage.Folder)?.canCreateFolder == true) {
-                FloatingActionButton(viewModel::askForNewFolder, Modifier.testTag("new_folder")) {
-                    Icon(Icons.Filled.CreateNewFolder, contentDescription = "New folder")
-                }
-            }
+            (state.page as? RemotePage.Folder)?.let { CreateButtons(it, viewModel) }
         },
     ) { padding ->
         if (state.isClosed) {
@@ -107,10 +109,27 @@ fun BrowseScreen(
     state.question?.let {
         ConnectionQuestion(it, viewModel::accept, viewModel::enterPassword, viewModel::dismissQuestion)
     }
+    EditorLaunchDialogs(viewModel.editor, navigation.openEditor)
     when (val action = state.action) {
         null -> Unit
         is FolderAction.NewFolder -> NewFolderDialog(action, viewModel::createFolder, viewModel::dismissAction)
         is FolderAction.Delete -> DeleteEntryDialog(action, viewModel::confirmDelete, viewModel::dismissAction)
+    }
+}
+
+@Composable
+private fun CreateButtons(folder: RemotePage.Folder, viewModel: BrowseViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (folder.canCreateFolder) {
+            FloatingActionButton(viewModel::askForNewFolder, Modifier.testTag("new_folder")) {
+                Icon(Icons.Filled.CreateNewFolder, contentDescription = "New folder")
+            }
+        }
+        if (folder.canUpload) {
+            FloatingActionButton(viewModel::createFile, Modifier.testTag("new_file")) {
+                Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = "New text or Markdown file")
+            }
+        }
     }
 }
 
@@ -147,7 +166,7 @@ private fun Content(
             when (val page = state.page) {
                 // The list is left out until there is something to show, because an empty one forgets its position.
                 null -> Scrollable {}
-                is RemotePage.Folder -> FolderList(state, page, listState, navigation, viewModel::askToDelete)
+                is RemotePage.Folder -> FolderList(state, page, listState, navigation, viewModel::edit, viewModel::askToDelete)
                 is RemotePage.SingleFile -> Scrollable {
                     // The root stands for the saved address, if that leads to a file.
                     val open = { navigation.openFile(state.path ?: RemotePath.ROOT) }
@@ -174,6 +193,7 @@ private fun FolderList(
     folder: RemotePage.Folder,
     listState: LazyListState,
     navigation: BrowseNavigation,
+    onEdit: (RemoteEntry) -> Unit,
     onDelete: (RemoteEntry) -> Unit,
 ) {
     val copy = rememberCopier()
@@ -183,8 +203,8 @@ private fun FolderList(
         modifier = Modifier.fillMaxSize().testTag("browse_list"),
         contentPadding = PaddingValues(
             start = 16.dp, top = 8.dp, end = 16.dp,
-            // Leaves room for the button, so that it does not hide the last item's menu.
-            bottom = if (folder.canCreateFolder) 88.dp else 8.dp,
+            // Leaves room for the buttons, so that they do not hide the last item's menu.
+            bottom = 8.dp + 72.dp * listOf(folder.canCreateFolder, folder.canUpload).count { it } + 8.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -197,6 +217,7 @@ private fun FolderList(
                 size = if (entry.isFolder) state.folderSizes[entry.name] else entry.size,
                 onClick = { if (entry.isFolder) navigation.openFolder(path) else navigation.openFile(path) },
                 onCopyLink = { copy("Link", entry.link) },
+                onEdit = { onEdit(entry) }.takeIf { folder.canUpload && !entry.isFolder && isText(entry.name) },
                 onDelete = { onDelete(entry) }.takeIf { entry.canDelete },
             )
         }
@@ -218,6 +239,8 @@ private fun FolderList(
         }
     }
 }
+
+private fun isText(name: String) = FileTypes.viewerKind(name) in setOf(ViewerKind.TEXT, ViewerKind.MARKDOWN)
 
 /** What the server allows in this folder. */
 private fun RemotePage.Folder.permissions(): List<String> = listOfNotNull(

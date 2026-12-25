@@ -24,13 +24,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.files.RemoteEntry
+import me.azraftaohid.miniclient.ui.common.nameProblem
 
 @Composable
 internal fun NewFolderDialog(action: FolderAction.NewFolder, onCreate: (String) -> Unit, onDismiss: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
-    val problem = folderNameProblem(name)
+    val problem = nameProblem(name)
     val canCreate = name.isNotBlank() && problem == null && !action.isRunning
     val create = { if (canCreate) onCreate(name) }
     AlertDialog(
@@ -57,15 +57,6 @@ internal fun NewFolderDialog(action: FolderAction.NewFolder, onCreate: (String) 
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
         modifier = Modifier.testTag("new_folder_dialog"),
     )
-}
-
-/** Why this cannot be the name of a new folder, or null. An empty name is only unfinished. */
-internal fun folderNameProblem(name: String): String? = when {
-    name.isEmpty() -> null
-    // miniserve would read a backslash as a slash.
-    '/' in name || '\\' in name -> "A name cannot contain / or \\."
-    !RemotePath.isValidName(name) -> "This name cannot be used."
-    else -> null
 }
 
 @Composable

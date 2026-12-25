@@ -20,15 +20,18 @@ import kotlinx.coroutines.withContext
 import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
+import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.ViewerKind
+import me.azraftaohid.miniclient.editing.DraftStore
 import me.azraftaohid.miniclient.files.PreviewFolder
 import me.azraftaohid.miniclient.files.RemoteFileInfo
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.storage.SettingsStore
+import me.azraftaohid.miniclient.ui.editor.EditorLauncher
 import me.azraftaohid.miniclient.ui.markdown.MarkdownSource
 
 internal sealed interface ViewerContent
@@ -111,6 +114,8 @@ internal data class ViewerFailure(val error: ServerError, val address: ServerAdd
  * @property wordWrap null until the setting has been read. Changing it here does not change the setting.
  * @property find null while the find bar is closed
  * @property tab matters only for Markdown
+ * @property canEdit whether the text can be opened in the editor, as far as the app knows
+ * @property isOutdated whether this app has changed the file since it was read (`EDIT-02`)
  * @property link null unless the user has just asked for the link
  */
 internal data class ViewerState(
@@ -124,6 +129,8 @@ internal data class ViewerState(
     val lineNumbers: Boolean = true,
     val find: FindState? = null,
     val tab: MarkdownTab = MarkdownTab.RENDERED,
+    val canEdit: Boolean = false,
+    val isOutdated: Boolean = false,
     val link: LinkRequest? = null,
 ) {
     /** Whether the text itself is on the screen, and can be searched and wrapped. */
@@ -143,8 +150,10 @@ internal class ViewerViewModel(
     private val previews: PreviewFolder,
     private val servers: ServerStore,
     private val settings: SettingsStore,
+    drafts: DraftStore,
     private val openPdf: (File) -> PdfPages? = PdfPages::openOrNull,
 ) : ViewModel() {
+    val editor = EditorLauncher(drafts, viewModelScope)
     private val current = MutableStateFlow(ViewerState(name = path.name.orEmpty()))
     val state: StateFlow<ViewerState> = current.asStateFlow()
 
@@ -156,6 +165,11 @@ internal class ViewerViewModel(
     init {
         load()
         viewModelScope.launch {
+            files.changedFiles.collect { changed ->
+                if (changed == RemoteRef(serverId, path)) current.update { it.copy(isOutdated = true) }
+            }
+        }
+        viewModelScope.launch {
             settings.settings.collect { new ->
                 current.update { it.copy(lineNumbers = new.lineNumbers, wordWrap = it.wordWrap ?: new.wordWrap) }
             }
@@ -165,7 +179,9 @@ internal class ViewerViewModel(
     /** Reads the file. Call this again only if it is not shown, for example after a failure. */
     fun load() {
         loading?.cancel()
-        current.update { it.copy(isLoading = true, content = null, progress = null, failure = null) }
+        current.update {
+            it.copy(isLoading = true, content = null, progress = null, failure = null, canEdit = false, isOutdated = false)
+        }
         loading = viewModelScope.launch {
             try {
                 loadFile()
@@ -241,11 +257,25 @@ internal class ViewerViewModel(
         }
         show {
             val tab = if (markdown?.isTooLarge == true) MarkdownTab.SOURCE else it.tab
-            it.copy(content = TextContent(rows, language, file.isEditable, markdown), tab = tab)
+            it.copy(content = TextContent(rows, language, file.isEditable, markdown), tab = tab, canEdit = canEdit())
         }
         // The text is readable before it has its colors.
         val tokens = withContext(Dispatchers.Default) { SyntaxHighlighter.tokens(file.text, language) }
         show { it.copy(content = TextContent(rows, language, file.isEditable, markdown, tokens)) }
+    }
+
+    /** Opening a file does not ask the server about its folder, so [edit] does if nobody knows yet. */
+    private fun canEdit(): Boolean =
+        path.parent?.let { files.knownUploadPermission(RemoteRef(serverId, it)) != false } == true
+
+    fun edit() {
+        val folder = path.parent ?: return
+        editor.edit(RemoteRef(serverId, path)) {
+            if (!files.canUploadTo(RemoteRef(serverId, folder))) {
+                current.update { it.copy(canEdit = false) }
+                throw ServerException(ServerError.UploadsNotAllowed)
+            }
+        }
     }
 
     private suspend fun loadImage(info: RemoteFileInfo) {

@@ -29,9 +29,10 @@ import me.azraftaohid.miniclient.storage.newKey
 internal class SaveSetup(private val root: File) : AutoCloseable {
     private val scope = JsonStore.defaultScope()
     private val key = newKey()
-    private val servers = ServerStore(root, root, scope)
+    val servers = ServerStore(root, root, scope)
     private val passwords = PasswordStore(root, SecretBox { key }, scope)
 
+    val settings = SettingsStore(root, root, scope)
     val clients = HttpClients()
     val files = RemoteFiles(servers, passwords, clients)
     val drafts = DraftStore(root)
@@ -40,7 +41,7 @@ internal class SaveSetup(private val root: File) : AutoCloseable {
     @Volatile var hoursUntilNow = 0
     val saver = DocumentSaver(drafts, files, scope) { System.currentTimeMillis() - hoursUntilNow * 3_600_000L }
     val remover = ServerRemover(
-        servers, passwords, SettingsStore(root, root, scope), clients, drafts, root.resolve("preview"),
+        servers, passwords, settings, clients, drafts, root.resolve("preview"),
     )
 
     private val closed = CompletableDeferred<Unit>()

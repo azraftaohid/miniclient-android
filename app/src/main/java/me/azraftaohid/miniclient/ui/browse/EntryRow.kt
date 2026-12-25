@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
@@ -49,6 +50,7 @@ import me.azraftaohid.miniclient.files.RemoteEntry
 
 /**
  * @param size null if it is not known
+ * @param onEdit null if this is not a text file, or the server does not accept uploads here
  * @param onDelete null if the server does not allow it
  */
 @Composable
@@ -57,6 +59,7 @@ internal fun EntryRow(
     size: String?,
     onClick: () -> Unit,
     onCopyLink: () -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -85,19 +88,30 @@ internal fun EntryRow(
                     )
                 }
             }
-            EntryMenu(entry.name, onCopyLink, onDelete)
+            EntryMenu(entry.name, onCopyLink, onEdit, onDelete)
         }
     }
 }
 
 @Composable
-private fun EntryMenu(name: String, onCopyLink: () -> Unit, onDelete: (() -> Unit)?) {
+private fun EntryMenu(name: String, onCopyLink: () -> Unit, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?) {
     var isOpen by remember { mutableStateOf(false) }
     Box {
         IconButton({ isOpen = true }, Modifier.testTag("menu_$name")) {
             Icon(Icons.Filled.MoreVert, contentDescription = "Actions for $name")
         }
         DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+            if (onEdit != null) {
+                DropdownMenuItem(
+                    text = { Text("Edit") },
+                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                    onClick = {
+                        isOpen = false
+                        onEdit()
+                    },
+                    modifier = Modifier.testTag("edit_$name"),
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Copy link") },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },

@@ -55,7 +55,7 @@ class SingleFileContractTest(private val version: MiniserveVersion) {
             assertEquals(file.name, (browser.awaitLoaded().page as RemotePage.SingleFile).name)
             val path = browser.state.value.path ?: RemotePath.ROOT
             val previews = PreviewFolder(folder.root.resolve("preview"))
-            val viewer = ViewerViewModel("a", path, app.files, previews, app.servers, app.settings) { null }
+            val viewer = ViewerViewModel("a", path, app.files, previews, app.servers, app.settings, app.drafts) { null }
             runBlocking { withTimeout(10_000) { viewer.state.first { !it.isLoading } } }
                 .also { viewer.viewModelScope.cancel() }
         }
