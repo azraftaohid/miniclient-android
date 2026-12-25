@@ -1,6 +1,7 @@
 package me.azraftaohid.miniclient.ui.editor
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -23,9 +24,11 @@ import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.TextDocument
+import me.azraftaohid.miniclient.core.renamedUploadName
 import me.azraftaohid.miniclient.editing.DocumentSaver
 import me.azraftaohid.miniclient.editing.Draft
 import me.azraftaohid.miniclient.editing.DraftStore
+import me.azraftaohid.miniclient.editing.RemoteVersion
 import me.azraftaohid.miniclient.editing.SaveResult
 import me.azraftaohid.miniclient.editing.sha256Of
 import me.azraftaohid.miniclient.files.RemoteFiles
@@ -58,20 +61,36 @@ internal sealed interface EditorContent {
  */
 internal data class LeaveQuestion(val canKeep: Boolean, val canDiscard: Boolean)
 
+/** What the user has to decide about a save. */
+internal sealed interface SaveQuestion {
+    /** The [result] of the last save. See [dialogFor]. */
+    data class About(val result: SaveResult) : SaveQuestion
+
+    /** The draft remembers that a replace of the file [name] was interrupted before the editor was opened. */
+    data class Interrupted(val name: String) : SaveQuestion
+
+    /** The name for a Save As. */
+    data class Name(val suggestion: String) : SaveQuestion
+}
+
 /**
+ * @property serverId empty until the draft has been read
  * @property name of the file as the draft has it. Empty until the draft has been read.
  * @property canRename whether this is a new file that was never saved
  * @property hasChanges whether the draft has unsaved changes. This lags behind the typing for up to a second.
+ * @property question what the user has to decide about a save, or null
  * @property notice what the user has to know about the last save, or null
  * @property isClosed whether the screen has to close
  */
 internal data class EditorState(
+    val serverId: String = "",
     val name: String = "",
     val content: EditorContent = EditorContent.Loading,
     val canRename: Boolean = false,
     val hasChanges: Boolean = false,
     val isSaving: Boolean = false,
     val leaving: LeaveQuestion? = null,
+    val question: SaveQuestion? = null,
     val notice: String? = null,
     val lineNumbers: Boolean = true,
     val isClosed: Boolean = false,
@@ -100,6 +119,12 @@ internal class EditorViewModel(
 
     /** The copies that [EditorState.notice] names. */
     private var shownLeftovers = emptyList<RemotePath>()
+
+    /** The user confirms the guarded replace once per open editor (`A-2`). */
+    private var isReplaceConfirmed = false
+
+    /** Whether the editor closes as soon as the text is saved, also if there are questions before that. */
+    private var leavesWhenSaved = false
     private var loading: Job? = null
     private var copying: Job? = null
 
@@ -129,7 +154,13 @@ internal class EditorViewModel(
                 EditorContent.Failed(e.error, address)
             }
             ensureActive()
-            current.update { it.copy(content = content) }
+            val interrupted = draft?.unfinishedReplace?.takeIf { !saver.isBusy(draftId) }
+            current.update {
+                it.copy(
+                    content = content,
+                    question = interrupted?.let { replace -> SaveQuestion.Interrupted(replace.target.name.orEmpty()) },
+                )
+            }
             if (content is EditorContent.Editable) startCopying(content)
         }
     }
@@ -170,6 +201,7 @@ internal class EditorViewModel(
         draft = new
         current.update {
             it.copy(
+                serverId = new.serverId,
                 name = new.path.name.orEmpty(),
                 canRename = new.isNewFile && new.unfinishedReplace == null,
                 hasChanges = new.isDirty,
@@ -248,27 +280,116 @@ internal class EditorViewModel(
 
     /** @param thenLeave closes the editor if the save succeeds */
     fun save(thenLeave: Boolean = false) {
+        if (editable?.let { isUsableName(it.name.text.toString()) } != true || current.value.isSaving) return
+        leavesWhenSaved = thenLeave
+        perform { saver.save(draftId, it) }
+    }
+
+    /** Replaces the version that the user was asked about, whatever way the server needs for that. */
+    fun overwrite() {
+        val conflict = result() as? SaveResult.Conflict ?: return
+        perform(agreed = conflict.found) { saver.overwrite(draftId, it, conflict) }
+    }
+
+    /** "Replace" is the answer to several questions. It always means the file in the question (`EDIT-09`). */
+    fun replace() {
+        val question = when (val result = result()) {
+            is SaveResult.NameTaken -> return overwrite()
+            is SaveResult.NeedsGuardedReplace -> result
+            is SaveResult.StoredAsRenamedCopy -> result.takeIf { it.canDelete }?.replaceOriginal()
+            else -> null
+        } ?: return
+        isReplaceConfirmed = true
+        perform { saver.replace(draftId, it, question) }
+    }
+
+    /** Asks for the name of a Save As. */
+    fun askForName() {
+        val path = draft?.path ?: return
+        current.update { it.copy(question = SaveQuestion.Name(renamedUploadName(path.segments.last(), 1))) }
+    }
+
+    /** Saves the text as [name] in the same folder. If that file exists, the next question is about it (`EDIT-09`). */
+    fun saveAs(name: String) {
+        val folder = draft?.path?.parent ?: return
+        if (!isUsableName(name)) return
+        perform { saver.saveAs(draftId, it, folder.child(name)) }
+    }
+
+    /** Finishes a replace that was interrupted. The text can be newer than the one that is being saved. */
+    fun continueReplace() = perform { saver.recoverInterruptedReplace(draftId) }
+
+    /** The editor goes on with the copy that the server has made. */
+    fun keepCopy() = perform { _ ->
+        saver.keepCopy(draftId)?.let(SaveResult::Saved) ?: SaveResult.DraftDeleted
+    }
+
+    /** Deletes the copy that the server has made. The text stays unsaved. */
+    fun deleteCopy() {
+        val copy = (result() as? SaveResult.StoredAsRenamedCopy)?.copyPath ?: return
+        leavesWhenSaved = false
+        perform { _ ->
+            val notice = if (saver.deleteCopy(draftId)) {
+                "${copy.quoted} was deleted. The original is unchanged, and your text is kept as a draft on this phone."
+            } else {
+                "${copy.quoted} was not deleted, because somebody has changed it or deleted the original."
+            }
+            current.update { it.copy(notice = notice) }
+            null
+        }
+    }
+
+    /** The file that the question is about. */
+    fun questionTarget(): RemotePath? = (result() as? SaveResult.Conflict)?.target
+
+    private fun result(): SaveResult? = (current.value.question as? SaveQuestion.About)?.result
+
+    /** Leaves everything as it is. The next save asks again. */
+    fun dismissQuestion() {
+        leavesWhenSaved = false
+        current.update { it.copy(question = null) }
+    }
+
+    /**
+     * Stores the draft, does [action] with the text, and shows what came of it.
+     *
+     * @param agreed the version on the server that the user has just agreed to replace, or null
+     * @param action returns null if there was nothing to do
+     */
+    private fun perform(agreed: RemoteVersion? = null, action: suspend (text: String) -> SaveResult?) {
         val content = editable ?: return
-        if (current.value.isSaving || !isUsableName(content.name.text.toString())) return
-        current.update { it.copy(isSaving = true, notice = null, leaving = null) }
+        if (current.value.isSaving) return
+        current.update { it.copy(isSaving = true, notice = null, question = null, leaving = null) }
         viewModelScope.launch {
-            val result = try {
+            try {
                 if (!copyToDraft()) return@launch
                 val text = content.text.text.toString()
                 // The saver stores it too, in case it is newer.
                 sent = text to content.name.text.toString()
-                saver.save(draftId, text)
+                show(action(text)?.let { replaceIfConfirmed(text, it, agreed) })
             } catch (e: ServerException) {
                 sent = null
+                refreshDraft()
+                leavesWhenSaved = false
                 current.update { it.copy(isSaving = false, notice = failureNotice(e.error)) }
-                return@launch
             }
-            show(result)
-            if (thenLeave && current.value.notice == null) leave()
         }
     }
 
-    private suspend fun show(result: SaveResult) {
+    /** Does not ask for the guarded replace again, or if the user has just agreed to replace this very version. */
+    private suspend fun replaceIfConfirmed(text: String, result: SaveResult, agreed: RemoteVersion?): SaveResult {
+        val replace = when (result) {
+            is SaveResult.NeedsGuardedReplace -> result
+            is SaveResult.StoredAsRenamedCopy -> result.takeIf { it.canDelete }?.replaceOriginal()
+            else -> null
+        }
+        if (replace == null || !(isReplaceConfirmed || replace.original == agreed)) return result
+        isReplaceConfirmed = true
+        return saver.replace(draftId, text, replace)
+    }
+
+    /** @param result null if there was nothing to do */
+    private suspend fun show(result: SaveResult?) {
         when (result) {
             is SaveResult.Saved -> {
                 accept(result.draft)
@@ -278,7 +399,20 @@ internal class EditorViewModel(
             // Such a result can have changed what the draft remembers.
             else -> refreshDraft()
         }
-        current.update { it.copy(isSaving = false, notice = noticeFor(result)) }
+        showName()
+        val leftovers = (result as? SaveResult.Saved)?.leftovers.orEmpty()
+        val notice = leftoversNotice(leftovers)?.let { "Saved. $it" } ?: current.value.notice
+        val question = result?.takeIf { dialogFor(it) != null }?.let(SaveQuestion::About)
+        current.update { it.copy(isSaving = false, notice = notice, question = question) }
+        if (question == null && notice == null && leavesWhenSaved) leave()
+    }
+
+    /** After a Save As, the field for the name still has the old one. */
+    private fun showName() {
+        val name = draft?.takeIf { !it.isNewFile }?.path?.name ?: return
+        val field = editable?.name?.takeIf { it.text.toString() != name } ?: return
+        field.setTextAndPlaceCursorAtEnd(name)
+        sent = sent?.copy(second = name)
     }
 
     private suspend fun refreshDraft() = try {
@@ -362,24 +496,10 @@ internal class EditorViewModel(
 private fun failureNotice(error: ServerError): String =
     if (error == ServerError.CannotStore) error.message else "${error.message} Your text is kept as a draft on this phone."
 
-/** What the user has to know about a save, or null if everything went well. S-19 turns the questions into dialogs. */
-private fun noticeFor(result: SaveResult): String? {
-    val problem = when (result) {
-        SaveResult.DraftDeleted -> return null
-        is SaveResult.Saved -> {
-            if (result.leftovers.isEmpty()) return null
-            return "Saved. The server still has ${result.leftovers.joinToString { "\"${it.name}\"" }}, a copy that this " +
-                "app has made."
-        }
-        is SaveResult.ReplaceInterrupted -> return "${result.error.message} ${result.message}"
-        is SaveResult.RemoteChanged -> "\"${result.target.name}\" was changed on the server since you opened it."
-        is SaveResult.MissingOnServer -> "\"${result.target.name}\" was deleted on the server."
-        is SaveResult.NameTaken -> "\"${result.target.name}\" already exists."
-        is SaveResult.NeedsGuardedReplace -> "The server does not overwrite files."
-        is SaveResult.SaveAsOnly -> "\"${result.target.name}\" cannot be replaced safely."
-        is SaveResult.StoredAsRenamedCopy ->
-            "The server kept the original and stored your text as \"${result.copyPath.name}\"."
-        is SaveResult.StoredUnderUnknownName -> "The server kept the original and stored your text under another name."
-    }
-    return "Not saved. $problem Your text is kept as a draft on this phone."
+/** Names the files that a save has left on the server, or returns null if there are none. */
+internal fun leftoversNotice(leftovers: List<RemotePath>): String? = when (leftovers.size) {
+    0 -> null
+    1 -> "The server still has the temporary file ${leftovers.single().quoted}. You can delete it in its folder."
+    else -> "The server still has the temporary files ${leftovers.joinToString { it.quoted }}. You can delete them in " +
+        "their folder."
 }

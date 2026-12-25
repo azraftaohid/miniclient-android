@@ -57,6 +57,8 @@ import me.azraftaohid.miniclient.ui.browse.BrowseScreen
 import me.azraftaohid.miniclient.ui.browse.BrowseViewModel
 import me.azraftaohid.miniclient.ui.editor.EditorScreen
 import me.azraftaohid.miniclient.ui.editor.EditorViewModel
+import me.azraftaohid.miniclient.ui.editor.InterruptedSaveDialog
+import me.azraftaohid.miniclient.ui.editor.RecoveryViewModel
 import me.azraftaohid.miniclient.ui.servers.ServersScreen
 import me.azraftaohid.miniclient.ui.servers.ServersViewModel
 import me.azraftaohid.miniclient.ui.settings.SettingsScreen
@@ -145,6 +147,10 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
         Unit
     }
 
+    InterruptedSaves(graph, entry) { draftId ->
+        if (selected != Tab.BROWSE) navController.open(Tab.BROWSE)
+        navController.openEditor(draftId)
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         Scaffold(
@@ -160,6 +166,16 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
             }
         }
     }
+}
+
+/** Offers to finish interrupted saves on every screen, except in the editor of the same draft, which asks itself. */
+@Composable
+private fun InterruptedSaves(graph: AppGraph, entry: NavBackStackEntry?, onOpen: (draftId: String) -> Unit) {
+    val viewModel = viewModel { RecoveryViewModel(graph.drafts, graph.documentSaver, graph.servers) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(entry?.id) { viewModel.check() }
+    val openDraft = entry?.takeIf { it.destination.hasRoute<EditorRoute>() }?.toRoute<EditorRoute>()?.draftId
+    state?.takeIf { entry != null && it.draftId != openDraft }?.let { InterruptedSaveDialog(it, viewModel, onOpen) }
 }
 
 @Composable
@@ -207,7 +223,7 @@ private fun Screens(
                 ViewerNavigation(
                     openFile = { open(ViewerRoute(route.serverId, it)) },
                     openFolder = { open(BrowseRoute(route.serverId, it)) },
-                    openEditor = { open(EditorRoute(it)) },
+                    openEditor = { navController.ifCurrent(entry) { navController.openEditor(it) } },
                 )
             }
             ViewerScreen(viewModel, onBack = { navController.ifCurrent(entry) { navController.popBackStack() } }, navigation)
@@ -223,6 +239,7 @@ private fun Screens(
                 viewModel,
                 onClose = { navController.ifCurrent(entry) { navController.popBackStack() } },
                 onView = { navController.ifCurrent(entry) { navController.replaceEditorByViewer(it) } },
+                onViewAbove = { navController.ifCurrent(entry) { navController.navigate(ViewerRoute(it.serverId, it.path)) } },
             )
         }
         composable<TransfersRoute> { TransfersScreen() }
@@ -262,6 +279,11 @@ private fun NavHostController.ifCurrent(entry: NavBackStackEntry, action: () -> 
     if (currentBackStackEntry?.id == entry.id) action()
 }
 
+/** The draft's editor can be open already, below a viewer that shows what the server has. */
+private fun NavHostController.openEditor(draftId: String) {
+    if (!popBackStack(EditorRoute(draftId), inclusive = false)) navigate(EditorRoute(draftId))
+}
+
 /** The editor may have been opened from the same viewer. */
 private fun NavHostController.replaceEditorByViewer(file: RemoteRef) {
     val viewer = ViewerRoute(file.serverId, file.path)
@@ -275,7 +297,7 @@ private fun NavHostController.browseFrom(entry: NavBackStackEntry, route: Browse
     return BrowseNavigation(
         openFolder = { path -> ifCurrent(entry) { navigate(BrowseRoute(serverId, path)) } },
         openFile = { path -> ifCurrent(entry) { navigate(ViewerRoute(serverId, path)) } },
-        openEditor = { draftId -> ifCurrent(entry) { navigate(EditorRoute(draftId)) } },
+        openEditor = { draftId -> ifCurrent(entry) { openEditor(draftId) } },
         openAncestor = { path, startPath ->
             ifCurrent(entry) {
                 // Its entry still has the scroll position (`N-3`). There is none if the saved address is further down.

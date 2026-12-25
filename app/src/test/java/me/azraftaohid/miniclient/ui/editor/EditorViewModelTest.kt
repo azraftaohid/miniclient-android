@@ -217,10 +217,10 @@ class EditorViewModelTest {
         val editor = edit("a.txt")
         editor.type("mine")
         nas.files["a.txt"] = "theirs"
-        assertNotNull(editor.saveNow().notice)
+        assertNotNull(editor.saveNow().question)
         nas.files["a.txt"] = "old"
         nas.duplicates = Duplicates.ERROR
-        assertNotNull(editor.saveNow().notice)
+        assertNotNull(editor.saveNow().question)
         nas.instead = { MockResponse(code = 500) }
         assertNotNull(editor.saveNow().notice)
         assertEquals("old", nas.files["a.txt"])

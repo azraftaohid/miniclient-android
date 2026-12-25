@@ -55,12 +55,14 @@ import me.azraftaohid.miniclient.ui.common.nameProblem
  *
  * @param onClose returns to the screen before
  * @param onView closes the editor and shows the file in the viewer
+ * @param onViewAbove shows the file in the viewer, and leaves the editor open
  */
 @Composable
 internal fun EditorScreen(
     viewModel: EditorViewModel,
     onClose: () -> Unit,
     onView: (RemoteRef) -> Unit,
+    onViewAbove: (RemoteRef) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -91,6 +93,9 @@ internal fun EditorScreen(
                 }
             }
         }
+    }
+    state.question?.let { question ->
+        SaveQuestionDialog(question, viewModel, onView = { onViewAbove(RemoteRef(state.serverId, it)) })
     }
     state.leaving?.let { LeaveDialog(state.name, it, viewModel) }
 }

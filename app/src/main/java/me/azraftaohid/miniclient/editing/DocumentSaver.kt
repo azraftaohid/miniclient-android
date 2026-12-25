@@ -165,6 +165,9 @@ class DocumentSaver(
     private val guardedReplace = GuardedReplace(drafts, files, clock)
     private val locks = ConcurrentHashMap<String, Mutex>()
 
+    /** Whether a save of the draft is running. Then its unfinished replace was not interrupted. */
+    fun isBusy(draftId: String): Boolean = locks[draftId]?.isLocked == true
+
     /** Saves [text] as the draft's own file. */
     suspend fun save(draftId: String, text: String): SaveResult = save(draftId, text, target = null, agreed = null)
 
