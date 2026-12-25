@@ -20,9 +20,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -87,6 +89,9 @@ class TransferEngine(
         emitAll(queue.items)
     }
 
+    /** Whether any transfer is active, so that Android must not stop the app. */
+    val hasWork: Flow<Boolean> = items.map { all -> all.any { it.state.isActive } }.distinctUntilChanged()
+
     private val running = MutableStateFlow(emptyMap<String, TransferProgress>())
 
     /** By the ID of the transfer, and only for those that are receiving. Each changes at most every 100 ms. */
@@ -148,13 +153,40 @@ class TransferEngine(
     }
 
     /** Stops an unfinished transfer and deletes the file of a download on the phone. Does nothing if it has ended in the meantime. */
-    suspend fun cancel(id: String) = exclusively {
-        jobs[id]?.cancelAndJoin()
-        val item = queue.find(id)
-        if (item != null && item.state.isUnfinished) {
-            queue.update(id) { it.copy(state = TransferState.CANCELLED, message = null) }
+    suspend fun cancel(id: String) = cancelAll { it.id == id }
+
+    /** Like [cancel], for all transfers that are active. Those that wait for something stay. */
+    suspend fun cancelActive() = cancelAll { it.state.isActive }
+
+    private suspend fun cancelAll(isMeant: (TransferItem) -> Boolean) = exclusively {
+        for (item in stop(isMeant).filter { it.state.isUnfinished }) {
+            queue.update(item.id) { it.copy(state = TransferState.CANCELLED, message = null) }
             deleteFile(item)
         }
+    }
+
+    /**
+     * Stops all active transfers because Android does not let the app go on in the background (`A-12`). They keep what
+     * they have, and wait for [continueUnfinished].
+     *
+     * This goes on even if the caller ends, because Android gives a service only a few seconds.
+     */
+    fun pauseInBackground(): Job = scope.launch {
+        exclusively {
+            for (item in stop { it.state.isActive }.filter { it.state.isActive }) {
+                queue.update(item.id) { it.copy(state = TransferState.PAUSED, message = BACKGROUND_MESSAGE) }
+            }
+        }
+    }
+
+    /** Ends the jobs of these transfers, and returns what has become of them. */
+    private suspend fun stop(isMeant: (TransferItem) -> Boolean): List<TransferItem> {
+        val ids = queue.items.first().filter(isMeant).map { it.id }.toSet()
+        val active = ids.mapNotNull { jobs[it] }
+        active.forEach { it.cancel() }
+        active.joinAll()
+        // Read again, because a job can have created a file or completed until now.
+        return queue.items.first().filter { it.id in ids }
     }
 
     /** Starts a transfer again that has failed, was cancelled or is waiting. It continues where that is possible. */
@@ -177,14 +209,9 @@ class TransferEngine(
 
     /** Stops and forgets all transfers of a server (`INV-8`). Only completed files stay on the phone. */
     suspend fun deleteForServer(serverId: String) = exclusively {
-        val ids = queue.items.first().filter { it.serverId == serverId }.map { it.id }.toSet()
-        val active = ids.mapNotNull { jobs[it] }
-        active.forEach { it.cancel() }
-        active.joinAll()
-        // Read again, because a job can have created a file until now.
-        val items = queue.items.first().filter { it.id in ids }
+        val items = stop { it.serverId == serverId }
         items.filter { it.state != TransferState.COMPLETED }.forEach { deleteFile(it) }
-        queue.remove(ids)
+        queue.remove(items.map { it.id }.toSet())
         items.forEach { releaseSource(it) }
     }
 
@@ -331,6 +358,7 @@ class TransferEngine(
 
     companion object {
         const val PAUSED_MESSAGE = "The app was closed before this was complete."
+        const val BACKGROUND_MESSAGE = "Paused in background — open MiniClient to continue"
 
         /** For a file whose app does not tell its name. */
         private const val UNKNOWN_NAME = "upload"

@@ -41,6 +41,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -472,6 +473,82 @@ class TransferEngineTest {
         assertEquals(item, app.queue.find(id))
         assertEquals(1, app.downloads.published.size)
         assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun `everything that is active can be cancelled at once`() = test {
+        val waiting = waitForNetwork("waiting.bin")
+        val content = bytes(2_000_000)
+        answer = { send(content).slowly() }
+        val active = List(4) { app.download(path("$it.bin")) }
+        awaitProgress(active.first())
+
+        withTimeout(1_000) { app.engine.cancelActive() }
+        assertEquals(List(4) { TransferState.CANCELLED }, active.map { app.queue.find(it)?.state })
+        assertEquals(TransferState.WAITING_FOR_NETWORK, app.queue.find(waiting)?.state)
+        assertEquals(emptyList<File>(), app.downloads.published + app.downloads.unfinished)
+        assertFalse(app.engine.hasWork.first())
+    }
+
+    // Working in the background
+
+    /** Returns the ID of a download that has given up on the network. */
+    private suspend fun waitForNetwork(name: String): String {
+        answer = { disconnect() }
+        return app.download(path(name)).also { app.awaitState(it, TransferState.WAITING_FOR_NETWORK) }
+    }
+
+    @Test
+    fun `there is work until the last transfer ends or waits`() = test {
+        assertFalse(app.engine.hasWork.first())
+        waitForNetwork("waiting.bin")
+        assertFalse(app.engine.hasWork.first())
+
+        val gate = CountDownLatch(1)
+        answer = {
+            gate.await(10, TimeUnit.SECONDS)
+            send(bytes(10)).build()
+        }
+        val ids = List(4) { app.download(path("$it.bin")) }
+        assertTrue(app.engine.hasWork.first())
+        gate.countDown()
+        for (id in ids) app.awaitEnd(id)
+        app.engine.hasWork.first { !it }
+
+        // A few seconds until the next attempt are still work.
+        downloadPart(bytes(200_000), 100_000)
+        assertTrue(app.engine.hasWork.first())
+    }
+
+    @Test
+    fun `transfers that Android stops in the background wait and continue`() = test {
+        val waiting = waitForNetwork("waiting.bin")
+        val content = bytes(300_000)
+        answer = { send(content).slowly() }
+        val active = List(4) { app.download(path("$it.bin")) }
+        awaitProgress(active.first())
+
+        withTimeout(1_000) { app.engine.pauseInBackground().join() }
+        for (id in active) {
+            val item = app.queue.find(id)
+            assertEquals(TransferState.PAUSED to TransferEngine.BACKGROUND_MESSAGE, item?.run { state to message })
+        }
+        assertEquals(TransferState.WAITING_FOR_NETWORK, app.queue.find(waiting)?.state)
+        assertFalse(app.engine.hasWork.first())
+        assertEquals(0, app.clients.activeConnections)
+
+        val before = requests.size
+        val position = unfinished("0.bin").length().toInt()
+        assertNotEquals(0, position)
+        app.engine.networkAvailable()
+        app.awaitState(waiting, TransferState.COMPLETED)
+        assertEquals("Only the one that waits for the network goes on", before + 1, requests.size)
+
+        answer = { send(content, it.start).build() }
+        app.engine.continueUnfinished()
+        for (id in active) assertEquals(TransferState.COMPLETED to null, app.awaitEnd(id).run { state to message })
+        assertEquals(position, requests.drop(before).single { it.target.startsWith("/0.bin") }.start)
+        assertArrayEquals(content, published("0.bin").readBytes())
     }
 
     // Restarting the app

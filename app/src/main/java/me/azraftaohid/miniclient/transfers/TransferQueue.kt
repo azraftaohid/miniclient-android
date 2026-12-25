@@ -61,7 +61,10 @@ enum class TransferState(val isUnfinished: Boolean) {
     NEEDS_DECISION(true),
     COMPLETED(false),
     FAILED(false),
-    CANCELLED(false),
+    CANCELLED(false);
+
+    /** Whether the app is working on it right now, or will be in a moment. All others wait for something else. */
+    val isActive: Boolean get() = this == QUEUED || this == HASHING || this == RUNNING || this == RETRYING
 }
 
 /** What to do if the folder already has something with the name of an upload (`OD-18`). */
