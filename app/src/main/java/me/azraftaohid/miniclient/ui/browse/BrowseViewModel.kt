@@ -334,7 +334,12 @@ class BrowseViewModel(
         when (result) {
             is VerifiedServer -> {
                 currentCoroutineContext().ensureActive()
-                saver.save(id, result)
+                try {
+                    saver.save(id, result)
+                } catch (e: ServerException) {
+                    finish { it.copy(failure = BrowseFailure(e.error, result.address)) }
+                    return
+                }
                 files.startConnection(id)
                 loadPage(id, current.value.sorting ?: Sorting())
             }
@@ -456,7 +461,15 @@ class BrowseViewModel(
     // Sorting and filtering
 
     fun setSorting(change: (Sorting) -> Sorting) {
-        viewModelScope.launch { settings.update { it.copy(sorting = change(it.sorting)) } }
+        viewModelScope.launch {
+            try {
+                settings.update { it.copy(sorting = change(it.sorting)) }
+            } catch (e: ServerException) {
+                current.update { state ->
+                    state.copy(failure = state.server?.let { BrowseFailure(e.error, it.address) } ?: state.failure)
+                }
+            }
+        }
     }
 
     fun setFilter(text: String) = current.update { it.copy(filter = text) }

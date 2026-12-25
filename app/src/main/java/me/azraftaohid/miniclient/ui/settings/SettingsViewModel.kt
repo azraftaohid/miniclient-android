@@ -2,12 +2,17 @@ package me.azraftaohid.miniclient.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import me.azraftaohid.miniclient.core.ServerError
+import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.servers.ServerStore
@@ -23,16 +28,21 @@ class SettingsViewModel(private val store: SettingsStore, private val servers: S
     val state: StateFlow<SettingsState?> = combine(store.settings, servers.servers, ::SettingsState)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    private val currentProblem = MutableStateFlow<ServerError?>(null)
+
+    /** Why the last choice was not saved, until the screen has said so. */
+    val problem: StateFlow<ServerError?> = currentProblem.asStateFlow()
+
+    fun onProblemShown() = currentProblem.update { null }
+
     fun setTheme(theme: ThemeMode) = update { it.copy(theme = theme) }
 
     /** Opening a specific server starts with the first one, so that the choice has an effect right away. */
-    fun setStartup(startup: StartupBehavior) {
-        viewModelScope.launch {
-            val saved = servers.servers.first()
-            store.update { old ->
-                val needsServer = startup == StartupBehavior.SPECIFIC_SERVER && saved.none { it.id == old.startupServerId }
-                old.copy(startup = startup, startupServerId = if (needsServer) saved.firstOrNull()?.id else old.startupServerId)
-            }
+    fun setStartup(startup: StartupBehavior) = save {
+        val saved = servers.servers.first()
+        store.update { old ->
+            val needsServer = startup == StartupBehavior.SPECIFIC_SERVER && saved.none { it.id == old.startupServerId }
+            old.copy(startup = startup, startupServerId = if (needsServer) saved.firstOrNull()?.id else old.startupServerId)
         }
     }
 
@@ -44,7 +54,15 @@ class SettingsViewModel(private val store: SettingsStore, private val servers: S
 
     fun setLineNumbers(isOn: Boolean) = update { it.copy(lineNumbers = isOn) }
 
-    private fun update(change: (Settings) -> Settings) {
-        viewModelScope.launch { store.update(change) }
+    private fun update(change: (Settings) -> Settings) = save { store.update(change) }
+
+    private fun save(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: ServerException) {
+                currentProblem.value = e.error
+            }
+        }
     }
 }

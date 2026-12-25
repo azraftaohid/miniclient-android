@@ -15,6 +15,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import me.azraftaohid.miniclient.core.ServerError
+import me.azraftaohid.miniclient.core.ServerException
 
 /**
  * One small JSON file. An update either replaces the whole file or changes nothing (`M-3`).
@@ -45,8 +47,15 @@ class JsonStore<T>(
     /** The current content, and every later one. */
     val data: Flow<T> = store.data
 
-    /** Runs one update at a time. [transform] gets the current content and returns the new one. */
-    suspend fun update(transform: (T) -> T): T = store.updateData { transform(it) }
+    /**
+     * Runs one update at a time. [transform] gets the current content and returns the new one. Fails with
+     * [ServerError.CannotStore] if that cannot be written, for example because the phone is full.
+     */
+    suspend fun update(transform: (T) -> T): T = try {
+        store.updateData { transform(it) }
+    } catch (e: IOException) {
+        throw ServerException(ServerError.CannotStore, e)
+    }
 
     private fun keepDamaged(file: File, folder: File) {
         try {

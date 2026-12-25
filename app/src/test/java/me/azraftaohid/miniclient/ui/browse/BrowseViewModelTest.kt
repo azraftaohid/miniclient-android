@@ -22,7 +22,10 @@ import me.azraftaohid.miniclient.protocol.httpsServer
 import me.azraftaohid.miniclient.protocol.redirect
 import me.azraftaohid.miniclient.protocol.trusting
 import me.azraftaohid.miniclient.servers.ConnectionResult
+import me.azraftaohid.miniclient.servers.PasswordStore
 import me.azraftaohid.miniclient.servers.passwordNeeded
+import me.azraftaohid.miniclient.storage.SettingsStore
+import me.azraftaohid.miniclient.storage.whileFull
 import me.azraftaohid.miniclient.ui.common.nameProblem
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -308,6 +311,30 @@ class BrowseViewModelTest {
         assertNull(viewModel.awaitLoaded().failure)
         assertEquals("new", runBlocking { passwords.find("a") })
         assertEquals("you", runBlocking { servers.find("a") }?.user)
+    }
+
+    @Test
+    fun `a password or an order that cannot be stored is reported, and nothing changes`() {
+        save(user = "me", password = "old")
+        http.serve { if (it.headers["Authorization"] == Credentials.basic("me", "new")) rootPage else passwordNeeded }
+        val viewModel = open()
+        viewModel.await { it.question != null }
+        folder.root.resolve(PasswordStore.PATH).whileFull {
+            viewModel.enterPassword("me", "new")
+            assertEquals(ServerError.CannotStore, viewModel.awaitFailure().failure?.error)
+        }
+        assertEquals("old", runBlocking { passwords.find("a") })
+        viewModel.refresh()
+        viewModel.await { it.question != null }
+        viewModel.enterPassword("me", "new")
+        assertNull(viewModel.awaitLoaded().failure)
+
+        folder.root.resolve(SettingsStore.PATH).whileFull {
+            viewModel.setSorting { it.copy(field = SortField.SIZE) }
+            assertEquals(ServerError.CannotStore, viewModel.await { it.failure != null }.failure?.error)
+        }
+        assertEquals(Sorting(), viewModel.state.value.sorting)
+        assertNotNull(viewModel.state.value.page)
     }
 
     @Test

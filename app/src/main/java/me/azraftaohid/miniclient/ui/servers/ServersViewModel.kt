@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
+import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.TypedAddress
 import me.azraftaohid.miniclient.servers.ConnectionAttempt
 import me.azraftaohid.miniclient.servers.ConnectionResult
@@ -163,7 +164,11 @@ class ServersViewModel(
             // Without a scheme, the address has to be found out again (`A-3`).
             if (saved != null && typed.scheme != null && typed.withScheme(typed.scheme) == saved.address) {
                 if (form.user == saved.user && password == passwords.find(saved.id).orEmpty()) {
-                    servers.save(saved.copy(name = form.name.trim().ifEmpty { saved.address.displayName }))
+                    try {
+                        servers.save(saved.copy(name = form.name.trim().ifEmpty { saved.address.displayName }))
+                    } catch (e: ServerException) {
+                        return@connect ConnectionResult.Failed(e.error, saved.address)
+                    }
                     current.update { it.copy(form = null) }
                     return@connect null
                 }
@@ -240,8 +245,15 @@ class ServersViewModel(
         source = from
         current.update { it.copy(connecting = from, failure = null) }
         connection = viewModelScope.launch {
-            val result = check()
-            val connectedId = if (result is VerifiedServer) saver.save(from.serverId, result, from.newName) else null
+            var result = check()
+            var connectedId: String? = null
+            if (result is VerifiedServer) {
+                try {
+                    connectedId = saver.save(from.serverId, result, from.newName)
+                } catch (e: ServerException) {
+                    result = ConnectionResult.Failed(e.error, result.address)
+                }
+            }
             // Cancelling must not be undone by a late result.
             ensureActive()
             current.update { state ->
@@ -292,7 +304,8 @@ class ServersViewModel(
     fun keepServer() = current.update { it.copy(deleting = null) }
 
     fun deleteServer() {
-        val id = current.value.deleting?.first?.id ?: return
+        val server = current.value.deleting?.first ?: return
+        val id = server.id
         val running = connection
         if (source?.serverId == id) cancelConnection()
         current.update { state ->
@@ -305,7 +318,12 @@ class ServersViewModel(
         viewModelScope.launch {
             // It may be saving the server, which must not bring it back afterwards.
             if (running?.isCancelled == true) running.join()
-            removeServer(id)
+            try {
+                removeServer(id)
+            } catch (e: ServerException) {
+                val failure = ConnectionFailure(ConnectionSource(id, newName = null), e.error, server.address)
+                current.update { it.copy(failure = failure) }
+            }
         }
     }
 }

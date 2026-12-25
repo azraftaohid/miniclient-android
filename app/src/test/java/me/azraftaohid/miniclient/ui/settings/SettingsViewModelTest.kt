@@ -4,11 +4,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.core.Scheme
 import me.azraftaohid.miniclient.core.ServerAddress
+import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.SortDirection
 import me.azraftaohid.miniclient.core.SortField
 import me.azraftaohid.miniclient.core.Sorting
@@ -18,8 +20,10 @@ import me.azraftaohid.miniclient.storage.Settings
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.StartupBehavior
 import me.azraftaohid.miniclient.storage.ThemeMode
+import me.azraftaohid.miniclient.storage.whileFull
 import me.azraftaohid.miniclient.storage.withStores
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -79,6 +83,23 @@ class SettingsViewModelTest {
             viewModel.setStartup(StartupBehavior.LAST_OPENED)
             viewModel.setStartup(StartupBehavior.SPECIFIC_SERVER)
             viewModel.awaitSettings(Settings(startup = StartupBehavior.SPECIFIC_SERVER, startupServerId = "b"))
+        }
+    }
+
+    @Test
+    fun `a choice that cannot be stored is reported and not made`() {
+        test(server("a")) { viewModel ->
+            folder.root.resolve(SettingsStore.PATH).whileFull {
+                for (choose in listOf({ viewModel.setWordWrap(true) }, { viewModel.setStartup(StartupBehavior.SERVERS_TAB) })) {
+                    choose()
+                    runBlocking { withTimeout(5_000) { viewModel.problem.first { it == ServerError.CannotStore } } }
+                    viewModel.onProblemShown()
+                }
+            }
+            viewModel.awaitSettings(Settings())
+            viewModel.setWordWrap(true)
+            viewModel.awaitSettings(Settings(wordWrap = true))
+            assertNull(viewModel.problem.value)
         }
     }
 

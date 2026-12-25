@@ -157,7 +157,7 @@ sealed interface ServerError {
     }
 
     data object CannotStore : ServerError {
-        override val message get() = "The file cannot be stored on this phone. There may not be enough free space."
+        override val message get() = "This cannot be stored on the phone. There may not be enough free space."
     }
 
     /**

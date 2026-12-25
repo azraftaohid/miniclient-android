@@ -1,6 +1,7 @@
 package me.azraftaohid.miniclient.ui.servers
 
 import androidx.compose.foundation.text.input.TextFieldState
+import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.TimeUnit
@@ -40,6 +41,7 @@ import me.azraftaohid.miniclient.storage.JsonStore
 import me.azraftaohid.miniclient.storage.SecretBox
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.newKey
+import me.azraftaohid.miniclient.storage.whileFull
 import me.azraftaohid.miniclient.transfers.DownloadsInFolder
 import me.azraftaohid.miniclient.transfers.SourcesInMemory
 import me.azraftaohid.miniclient.transfers.TransferEngine
@@ -558,6 +560,55 @@ class ServersViewModelTest {
         Thread.sleep(800)
         assertEquals(emptyList<ServerProfile>(), allSaved())
         assertNull(viewModel.state.value.connectedId)
+    }
+
+    // A full phone
+
+    private val serverFile get() = folder.root.resolve(ServerStore.PATH)
+    private val passwordFile get() = folder.root.resolve(PasswordStore.PATH)
+
+    @Test
+    fun `a new server that cannot be stored stays in the form, and is added only once`() {
+        repeat(3) { http.enqueue(folderPage()) }
+        for (file in listOf(passwordFile, serverFile)) {
+            file.whileFull {
+                submit(http.url, user = "me", password = "secret")
+                assertEquals(ServerError.CannotStore, awaitFailure())
+            }
+            assertEquals(emptyList<ServerProfile>(), allSaved())
+            assertFalse("${file.name}: ${passwordFile.readTextOrEmpty()}", ":" in passwordFile.readTextOrEmpty())
+            assertEquals(http.url, viewModel.state.value.form?.address)
+        }
+        viewModel.submitForm()
+        val server = awaitConnected()
+        assertEquals(listOf(server), allSaved())
+        assertEquals("secret", passwordOf(server.id))
+    }
+
+    private fun File.readTextOrEmpty() = if (exists()) readText() else ""
+
+    @Test
+    fun `a saved server that cannot be changed or deleted says so`() {
+        save(user = "me", password = "secret")
+        val before = allSaved()
+        edit()
+        viewModel.changeForm { it.copy(name = "New") }
+        serverFile.whileFull {
+            viewModel.submitForm()
+            assertEquals(ServerError.CannotStore, awaitFailure())
+            viewModel.closeForm()
+
+            viewModel.askToDelete("a")
+            await { it.deleting != null }
+            viewModel.deleteServer()
+            val failure = requireNotNull(await { it.failure != null }.failure)
+            assertEquals(ConnectionSource("a", newName = null) to ServerError.CannotStore, failure.source to failure.error)
+        }
+        assertEquals(before, allSaved())
+        viewModel.askToDelete("a")
+        await { it.deleting != null }
+        viewModel.deleteServer()
+        await { it.servers?.isEmpty() == true }
     }
 
     @Test

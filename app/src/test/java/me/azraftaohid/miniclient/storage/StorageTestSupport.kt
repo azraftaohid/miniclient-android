@@ -26,3 +26,15 @@ internal fun newKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(
 
 /** Every file below this folder. */
 internal fun File.allFiles(): List<File> = walkTopDown().filter { it.isFile }.toList()
+
+/** Runs [block] while the store of this file cannot write it, as if the phone were full. */
+internal fun <T> File.whileFull(block: () -> T): T {
+    // Takes the place of the temporary file that DataStore writes first.
+    val blocker = File("$path.tmp")
+    check(blocker.resolve("x").mkdirs())
+    try {
+        return block()
+    } finally {
+        check(blocker.deleteRecursively())
+    }
+}

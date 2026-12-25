@@ -1,17 +1,18 @@
 package me.azraftaohid.miniclient.servers
 
-import java.io.IOException
 import kotlinx.coroutines.flow.first
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.Scheme
 import me.azraftaohid.miniclient.core.ServerAddress
+import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.protocol.approved
+import me.azraftaohid.miniclient.protocol.serverErrorOf
+import me.azraftaohid.miniclient.storage.whileFull
 import me.azraftaohid.miniclient.storage.withStores
 import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -77,11 +78,10 @@ class ServerStoreTest {
     fun `a server opens even if the phone is full`() {
         val server = server("Home")
         withStore { it.save(server) }
-        // Takes the place of the temporary file, so that nothing can be written.
-        val blocker = files.resolve("${ServerStore.PATH}.tmp/x").apply { parentFile?.mkdirs() }.apply { writeText("x") }
-        assertThrows(IOException::class.java) { withStore { it.save(server.copy(name = "New")) } }
-        withStore { it.markConnected(server.id, 5) }
-        assertTrue(blocker.exists())
+        files.resolve(ServerStore.PATH).whileFull {
+            assertEquals(ServerError.CannotStore, serverErrorOf { withStore { it.save(server.copy(name = "New")) } })
+            withStore { it.markConnected(server.id, 5) }
+        }
         assertEquals(listOf(server), all())
     }
 
