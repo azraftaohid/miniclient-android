@@ -121,7 +121,7 @@ export MINISERVE_BINS="$HOME/project/miniserve/target/debug/miniserve:$HOME/.cac
 
 - Always pass a serial, and use only these three. `emulator-5554` and `emulator-5556` are duplicates of the first two, and `127.0.0.1:5555` is not approved.
 - Run only one device test run per emulator at a time.
-- Reboot only `atlas-1:5555`. The other two are containers and may not come back. Test kill recovery there with `am kill` and `cmd jobscheduler run -f me.azraftaohid.miniclient <job id>`.
+- Reboot only `atlas-1:5555`. The other two are containers and may not come back. Test kill recovery there with `am kill` and `cmd jobscheduler run -f me.azraftaohid.miniclient.debug <job id>`.
 - After the 6-hour limit test in `S-23`, run `adb -s atlas-1:5555 shell device_config delete activity_manager data_sync_fgs_timeout_duration`.
 - **Reaching the host:** device tests should use `MockWebServer` on the device.
   - For a server on this machine, run `adb -s <serial> reverse tcp:<port> tcp:<port>` and connect to `127.0.0.1:<port>`. The two containers have no other route.

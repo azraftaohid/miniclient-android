@@ -420,9 +420,9 @@ class MarkdownSecurityTest {
     fun linksWithOtherSchemesAreRefused() {
         val links = listOf(
             "javascript:window.pwned=1",
-            "intent://x/#Intent;scheme=https;package=$PACKAGE;end",
+            "intent://x/#Intent;scheme=https;package=${app.packageName};end",
             "file:///etc/hosts",
-            "content://$PACKAGE/x",
+            "content://${app.packageName}/x",
             "data:text/html,x",
             "miniclient-test://x",
         )
@@ -591,7 +591,6 @@ class MarkdownSecurityTest {
         const val SERVER_ID = "markdown-test"
         const val USER = "me"
         const val PASSWORD = "secret"
-        const val PACKAGE = "me.azraftaohid.miniclient"
         const val PAGE = "https://miniclient.invalid/index.html"
 
         /** The last words of every document. */

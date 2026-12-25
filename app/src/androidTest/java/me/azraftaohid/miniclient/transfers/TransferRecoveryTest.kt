@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
+import android.content.ComponentName
 import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.core.net.toUri
@@ -73,8 +74,13 @@ class TransferRecoveryTest {
 
     private suspend fun waitUntilUnscheduled() {
         device.waitUntil("The job is gone") { job == null }
-        val jobs = device.shell("dumpsys jobscheduler ${app.packageName}")
-        assertFalse("${app.packageName}/.transfers.TransferRecoveryJob" in jobs.substringBefore("Job history"))
+        assertFalse(isListedByAndroid())
+    }
+
+    private fun isListedByAndroid(): Boolean {
+        val name = ComponentName(app, TransferRecoveryJob::class.java).flattenToShortString()
+        // Android 17 also lists services whose jobs have ended.
+        return device.shell("dumpsys jobscheduler ${app.packageName}").lines().any { "JOB #" in it && name in it }
     }
 
     @Test
@@ -83,6 +89,7 @@ class TransferRecoveryTest {
         val id = download(file)
         awaitProgress(id)
         device.waitUntil("Scheduled") { job != null }
+        assertTrue(isListedByAndroid())
         with(requireNotNull(job)) {
             assertTrue("Survives a restart of the phone", isPersisted)
             assertEquals(15 * 60 * 1000L, intervalMillis)

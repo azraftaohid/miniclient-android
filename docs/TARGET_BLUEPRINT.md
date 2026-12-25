@@ -33,7 +33,7 @@ Audit findings keep their report IDs, such as `EDIT-01`. Paths starting with `sr
 | ID | Decision | Source | What changes if it is wrong |
 | :--- | :--- | :--- | :--- |
 | `OD-1` | The app is for a small group and is published on GitHub, without advertising. | Owner | A wider audience would need store rules, translations and a privacy policy. |
-| `OD-2` | The application ID is `me.azraftaohid.miniclient`. | Owner | It cannot change after the first release without making everyone reinstall. |
+| `OD-2` | The application ID is `me.azraftaohid.miniclient`. Debug builds add `.debug`, so that both can be installed side by side. | Owner | It cannot change after the first release without making everyone reinstall. |
 | `OD-3` | Fresh start: no data migration from the old app, and no interim fixes to it. | Owner | S-1 would have to keep the old ID and key, and S-7 would need a migration. |
 | `OD-4` | English only, a normal Gradle build, and no AI Studio support. | Accepted default | The AI Studio signing blocks and plugins removed in S-1 would have to return. |
 | `OD-5` | Support the fork and upstream miniserve 0.35.0. Handle all three `--on-duplicate-files` settings, and servers without upload or delete. | Accepted default | Supporting older servers would need new contract tests and possibly parser variants. |
@@ -908,7 +908,7 @@ export ANDROID_SERIAL="${1:?Usage: check-device.sh <serial> [fully.qualified.Tes
 - **Scope:** `TransferRecoveryJob`, repeated every 15 minutes and kept across reboots (this needs the `RECEIVE_BOOT_COMPLETED` permission), but only while unfinished items exist. It applies `A-11`, and shows one notification for items that need a tap. The network requirement must not demand internet access, because a home network may have none: use a request without the internet capability that also allows VPNs.
 - **Needs:** S-23.
 - **Done when:** after killing the process, or rebooting an emulator, a download completes without opening the app. A 200 MB upload shows the notification, and a tap continues it.
-- **Verify:** `./scripts/check.sh && ./scripts/check-device.sh <serial> me.azraftaohid.miniclient.transfers.TransferRecoveryTest`, then run the job by hand with `adb shell cmd jobscheduler run -f me.azraftaohid.miniclient <job id>`
+- **Verify:** `./scripts/check.sh && ./scripts/check-device.sh <serial> me.azraftaohid.miniclient.transfers.TransferRecoveryTest`, then run the job by hand with `adb shell cmd jobscheduler run -f me.azraftaohid.miniclient.debug <job id>`
 - **Covers:** `R-21`, `INV-25`
 
 #### S-25: Transfers screen and entry points

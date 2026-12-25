@@ -54,7 +54,7 @@ class TransferRecoveryJob : JobService() {
     }
 
     companion object {
-        /** For `adb shell cmd jobscheduler run -f me.azraftaohid.miniclient 1`. */
+        /** For `adb shell cmd jobscheduler run -f me.azraftaohid.miniclient.debug 1`, for a debug build. */
         const val JOB_ID = 1
         internal const val STOPPED_MESSAGE =
             "Android has stopped this for now. It continues by itself, or when you open MiniClient."

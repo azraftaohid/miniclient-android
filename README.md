@@ -248,7 +248,7 @@ export MINISERVE_BINS="$HOME/.cache/miniclient/miniserve-fork:$HOME/.cache/minic
 ```
 
 - **`check.sh`** compares the bundled Markdown scripts with their sources, builds the debug app, and runs the JVM tests and Android Lint. The JVM tests include tests against both servers. GitHub Actions runs the same script on every push.
-- **`check-device.sh`** runs the device tests. `adb devices` lists the serials. Use an emulator, because the tests install a debug build with the same application ID as the released app.
+- **`check-device.sh`** runs the device tests. `adb devices` lists the serials. Use an emulator, because the tests delete the servers and transfers of the debug app. The debug build is called "MiniClient [Dev]" and has its own application ID, so a released app on the same device is not touched.
 
 ### Signing a release
 
