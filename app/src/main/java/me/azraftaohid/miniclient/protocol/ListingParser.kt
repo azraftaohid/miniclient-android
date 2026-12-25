@@ -66,8 +66,6 @@ internal sealed interface HtmlPage {
 
 internal object ListingParser {
     private val apiRoute = Regex("""const\s+API_ROUTE\s*=\s*'([^']*)'""")
-    // Only for links that OkHttp cannot read, such as ftp://user:password@host/.
-    private val userInfo = Regex("""^((?:[A-Za-z][A-Za-z0-9+.-]*:)?//)[^/?#]*@""")
     private val downloadParameter = Regex("""[?&]download=([^&]*)""")
 
     /**
@@ -152,7 +150,7 @@ internal object ListingParser {
     }
 
     private fun shareableLink(href: String, isFolder: Boolean, pageUrl: HttpUrl): String {
-        val url = pageUrl.resolve(href) ?: return userInfo.replace(href, "$1")
+        val url = pageUrl.resolve(href) ?: return withoutUserInfo(href)
         val shareable = url.newBuilder().username("").password("")
         // The sort order in folder links is the one this app asked for.
         if (isFolder) shareable.query(null)
@@ -161,3 +159,8 @@ internal object ListingParser {
 
     private fun Element.textOf(selector: String): String? = selectFirst(selector)?.text()?.ifBlank { null }
 }
+
+private val userInfo = Regex("""^((?:[A-Za-z][A-Za-z0-9+.-]*:)?//)[^/?#]*@""")
+
+/** For addresses that OkHttp cannot read, such as `ftp://user:password@host/`. */
+internal fun withoutUserInfo(address: String): String = userInfo.replace(address, "$1")

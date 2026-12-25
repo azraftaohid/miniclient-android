@@ -20,6 +20,7 @@ import me.azraftaohid.miniclient.editing.FakeMiniserve.Duplicates
 import me.azraftaohid.miniclient.editing.SaveResult.SaveAsOnly.Reason
 import me.azraftaohid.miniclient.protocol.ServerAccess
 import me.azraftaohid.miniclient.protocol.address
+import me.azraftaohid.miniclient.protocol.file
 import me.azraftaohid.miniclient.protocol.redirect
 import me.azraftaohid.miniclient.protocol.serverErrorOf
 import mockwebserver3.MockResponse
@@ -237,7 +238,7 @@ class DocumentSaverTest {
         assertEquals(changed, runInTime { app.saver.save(draft.id, "new") })
     }
 
-    /** The list of a large folder can take long. It counts only if there is no file to look at. */
+    /** The list of a large folder can take long. */
     @Test
     fun `the look at the file has to be recent, not the list`() {
         nas.files["a.txt"] = "old"
@@ -249,8 +250,20 @@ class DocumentSaverTest {
             return runInTime { app.saver.save(id, "new") }
         }
         assertTrue(saveAfterSlowList(draft.id) is SaveResult.Saved)
-        assertEquals(ServerError.ConnectionLost, serverErrorOf { saveAfterSlowList(newDraft.id) })
-        assertEquals(mapOf("a.txt" to "new"), nas.files.toMap())
+        assertTrue(saveAfterSlowList(newDraft.id) is SaveResult.Saved)
+        assertEquals(mapOf("a.txt" to "new", "b.txt" to "new"), nas.files.toMap())
+    }
+
+    /** On a disk that does not tell upper from lower case, the list has only `Notes.md` (`INV-22`). */
+    @Test
+    fun `a new file never replaces one that the list does not show`() {
+        nas.files["Notes.md"] = "theirs"
+        nas.instead = { if (it == "read notes.md") file("theirs") else null }
+        val draft = runInTime { app.createNew(path("notes.md")) }
+        val result = runInTime { app.saver.save(draft.id, "mine") }
+        assertFalse("$result", result is SaveResult.Saved)
+        assertEquals(emptyList<String>(), nas.uploads)
+        assertEquals(mapOf("Notes.md" to "theirs"), nas.files.toMap())
     }
 
     @Test

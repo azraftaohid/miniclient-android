@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Process
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -392,6 +393,11 @@ class MarkdownSecurityTest {
             }
             assertEquals(emptyList<Seen>(), otherRequests.toList())
             assertEquals(before, paths())
+            // The web view would write each blocked address to Android's log.
+            val log = ProcessBuilder("logcat", "-d", "--pid=${Process.myPid()}").redirectErrorStream(true).start()
+                .inputStream.use { it.readBytes().decodeToString() }
+            assertTrue(log.isNotBlank())
+            assertEquals(emptyList<String>(), log.lines().filter { ":${other.port}/evil" in it })
         }
     }
 

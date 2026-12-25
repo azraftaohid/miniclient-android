@@ -1,6 +1,7 @@
 package me.azraftaohid.miniclient.servers
 
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -34,7 +35,11 @@ class ServerStore(files: File, noBackupFiles: File, scope: CoroutineScope = Json
 
     /** Does nothing if the server was deleted in the meantime. */
     suspend fun markConnected(id: String, time: Long = System.currentTimeMillis()) {
-        store.update { servers -> servers.map { if (it.id == id) it.copy(lastConnectedAt = time) else it } }
+        try {
+            store.update { servers -> servers.map { if (it.id == id) it.copy(lastConnectedAt = time) else it } }
+        } catch (_: IOException) {
+            // For example, the phone is full. Then only another server opens at the next start.
+        }
     }
 
     suspend fun delete(id: String) {

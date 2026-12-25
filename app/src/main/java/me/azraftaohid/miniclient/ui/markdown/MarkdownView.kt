@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.view.ViewGroup.LayoutParams
+import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -183,6 +185,11 @@ private fun Notice(
     }
 }
 
+/** Otherwise Android writes the addresses in a document to its log, with any password that they contain (`INV-1`). */
+private object SilentConsole : WebChromeClient() {
+    override fun onConsoleMessage(message: ConsoleMessage): Boolean = true
+}
+
 /**
  * The web view with the bundled page. It is in a frame, because one whose process is gone must leave its parent.
  *
@@ -223,6 +230,7 @@ private class MarkdownPage(
     private fun createWebView() = WebView(context).apply {
         setBackgroundColor(Color.TRANSPARENT)
         webViewClient = Client()
+        webChromeClient = SilentConsole
         settings.apply {
             javaScriptEnabled = true
             allowFileAccess = false

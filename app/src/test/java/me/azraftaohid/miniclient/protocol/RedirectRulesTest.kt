@@ -74,6 +74,8 @@ class RedirectRulesTest {
     fun `a password in the redirect is not shown`() {
         http.enqueue(redirect("http://user:pw@example.org/x"))
         assertEquals(ServerError.RedirectsElsewhere("http://example.org/x"), readError(http))
+        http.enqueue(redirect("ftp://user:pw@example.org/x"))
+        assertEquals(ServerError.RedirectsElsewhere("ftp://example.org/x"), readError(http))
     }
 
     @Test

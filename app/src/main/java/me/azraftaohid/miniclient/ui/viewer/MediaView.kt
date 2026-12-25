@@ -78,12 +78,12 @@ internal fun MediaView(player: Player, name: String, mimeType: String, modifier:
         refresh()
         onDispose { player.removeListener(listener) }
     }
-    // The player does not report its progress.
+    // The player reports neither its progress, nor that it corrects its position a little after a pause.
     LaunchedEffect(playback.isPlaying) {
-        while (playback.isPlaying) {
+        do {
             delay(200.milliseconds)
             refresh()
-        }
+        } while (playback.isPlaying)
     }
 
     // Saved, so that nothing starts to play when Android restores the app.

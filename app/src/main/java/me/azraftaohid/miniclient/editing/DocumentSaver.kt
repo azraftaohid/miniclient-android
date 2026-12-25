@@ -369,14 +369,13 @@ class DocumentSaver(
 
         suspend fun run(): SaveResult {
             // Step 2: what is there now?
-            var lookedAt = clock()
             val before = files.listFolder(draft.serverId, folder)
             val entry = before.entryOf(target)
             if (entry?.isFolder == true) return SaveResult.SaveAsOnly(target, Reason.FOLDER)
-            // The page does not list every file, so one that was opened before is read anyway.
-            val isNew = entry == null && expected == RemoteVersion.MISSING
-            if (!isNew) lookedAt = clock()
-            val current = if (isNew) RemoteVersion.MISSING else targetVersion()
+            // Also if it is not in the list. The page can leave out files, and some servers do not tell upper from lower
+            // case, so that a new "notes.md" would replace "Notes.md".
+            val lookedAt = clock()
+            val current = targetVersion()
             if (current == null) return SaveResult.SaveAsOnly(target, Reason.TOO_LARGE)
             val isSymlink = entry?.isSymlink == true || (isOwnFile && draft.isSymlink)
             if (current == new) return saved(before, isSymlink)

@@ -171,6 +171,15 @@ class PlaybackTest {
     /** Nothing plays or loads any more. Every player has threads of its own until it is released. */
     private fun waitForRelease() = compose.waitUntil(TIMEOUT) { playerThreads().isEmpty() }
 
+    private fun goBack() {
+        click("viewer_back")
+        waitForRelease()
+        waitFor(hasTestTag("browse_list"))
+        // What the viewer still has to clean up needs the main thread. After the end of a test, it would not get that.
+        compose.waitUntil(TIMEOUT) { !exists(hasTestTag("viewer_back")) }
+        compose.waitForIdle()
+    }
+
     private fun playerThreads() = Thread.getAllStackTraces().keys.map { it.name }
         // All players share this one, and it never ends.
         .filter { it.startsWith("ExoPlayer:") && it != "ExoPlayer:BackgroundExecutor" }
@@ -217,9 +226,7 @@ class PlaybackTest {
             val start = starts.drop(requests).first()
             assertTrue("$starts of ${video.size}", start in video.size / 2..video.size * 9 / 10)
 
-            click("viewer_back")
-            waitForRelease()
-            waitFor(hasTestTag("browse_list"))
+            goBack()
             assertEquals(emptyList<String>(), refused)
         }
     }
@@ -237,7 +244,7 @@ class PlaybackTest {
             waitForSound(false)
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitForPlayButton("Play")
-            // The player corrects its position a little after it has paused.
+            // The last correction after the pause.
             compose.mainClock.advanceTimeBy(1_000)
             val paused = position()
             Thread.sleep(3_000)
@@ -275,10 +282,8 @@ class PlaybackTest {
             click("media_retry")
             waitForPosition { it >= 1 }
             assertFalse(exists(hasTestTag("media_problem")))
-            click("viewer_back")
-            waitForRelease()
+            goBack()
 
-            waitFor(hasTestTag("browse_list"))
             compose.onNode(hasTestTag("browse_list")).performScrollToNode(hasTestTag("entry_broken.mp3"))
             click("entry_broken.mp3")
             waitFor(hasTestTag("other_file_reason") and hasText("This file is damaged", substring = true))

@@ -6,6 +6,7 @@ import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.Bundle
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -65,6 +66,11 @@ internal object TestMedia {
             image.fill(0) { 70 + random.nextInt(24) }
             image.fill(1) { 90 }
             image.fill(2) { 240 }
+            // Android 10's encoder ignores the interval above. With one key frame, going to a later place in the video
+            // would load everything before it.
+            if (frame % FRAMES_PER_SECOND == 0) {
+                codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+            }
             codec.queueInputBuffer(input, 0, 320 * 240 * 3 / 2, frame * 1_000_000L / FRAMES_PER_SECOND, 0)
         }
     }

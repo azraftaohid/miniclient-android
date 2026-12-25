@@ -45,7 +45,7 @@ internal class SameOriginInterceptor(private val access: ServerAccess) : Interce
 
     private fun resolveRedirect(from: HttpUrl, location: String): HttpUrl {
         val target = from.resolve(location)
-            ?: throw ServerException(ServerError.RedirectsElsewhere(location))
+            ?: throw ServerException(ServerError.RedirectsElsewhere(withoutUserInfo(location)))
         if (target.hasSameOriginAs(from)) return target
         throw ServerException(
             when {

@@ -500,8 +500,13 @@ class RemoteFiles(
     private suspend fun find(serverId: String): ServerProfile =
         servers.find(serverId) ?: throw ServerException(ServerError.NotFound)
 
-    private suspend fun apiFor(server: ServerProfile, root: RemotePath) =
-        MiniserveApi(clients, passwords.accessTo(server), root)
+    private suspend fun apiFor(server: ServerProfile, root: RemotePath): MiniserveApi {
+        val access = passwords.accessTo(server)
+        // The user can have changed the server since it was looked up. ServerSaver stores a new address before its new
+        // password, so if the address is still the same, the password belongs to it (`INV-2`).
+        if (find(server.id).address != server.address) throw ServerException(ServerError.ConnectionLost)
+        return MiniserveApi(clients, access, root)
+    }
 
     private companion object {
         /** How many folder sizes are calculated at the same time. Each can read a whole disk. */

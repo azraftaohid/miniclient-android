@@ -1,6 +1,5 @@
 package me.azraftaohid.miniclient.ui.editor
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.graphics.text.LineBreaker
@@ -58,7 +57,7 @@ internal fun LongTextField(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val view = remember(text) { LongTextView(context, text) }
+    val view = remember(text) { LongTextView(context).also { it.edit(text) } }
     // Android would save it only together with the whole text.
     var position by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(view) {
@@ -114,9 +113,10 @@ private class AndroidLines(private val layout: Layout) : VisualLines {
     override fun x(offset: Int) = layout.getPrimaryHorizontal(offset)
 }
 
-/** Shows [state], and passes on every change that the user makes. */
-@SuppressLint("ViewConstructor")
-private class LongTextView(context: Context, private val state: TextFieldState) : EditText(context) {
+/** Shows one text, and passes on every change that the user makes. Call [edit] first, and only once. */
+private class LongTextView(context: Context) : EditText(context) {
+    private lateinit var state: TextFieldState
+
     /** Whether a change of the text comes from [state]. */
     private var isShowing = false
 
@@ -151,6 +151,10 @@ private class LongTextView(context: Context, private val state: TextFieldState) 
         imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
         // The text would not fit into what Android saves for a screen. The draft has it.
         isSaveEnabled = false
+    }
+
+    fun edit(newState: TextFieldState) {
+        state = newState
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) = Unit
             override fun afterTextChanged(s: Editable) = Unit
