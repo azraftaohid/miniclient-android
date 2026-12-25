@@ -6,14 +6,17 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.PlaybackException
 import java.util.Collections
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerError
@@ -367,11 +370,26 @@ class ViewerViewModelTest {
     }
 
     @Test
-    fun `leaving releases the player at once`() {
+    fun `the player asks for the content itself`() {
         openMedia()
-        assertEquals("The player asks for the content itself", listOf("/docs/song.mp3"), requests)
-        store.clear()
-        assertEquals(1, player.releases)
+        assertEquals(listOf("/docs/song.mp3"), requests)
+    }
+
+    @Test
+    fun `leaving releases the player at once`() {
+        answer = { file("x") }
+        // One thread for everything, as on a phone. With the others, the ViewModel can still be busy while it is closed.
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
+            Dispatchers.setMain(main)
+            runBlocking(main) {
+                repeat(50) { count ->
+                    open("docs", "song.mp3").state.first { it.content != null }
+                    store.clear()
+                    yield()
+                    assertEquals(count + 1, player.releases)
+                }
+            }
+        }
     }
 
     @Test

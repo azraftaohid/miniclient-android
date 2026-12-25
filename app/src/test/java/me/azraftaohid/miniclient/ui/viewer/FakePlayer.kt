@@ -5,10 +5,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import java.lang.reflect.Proxy
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** Stands in for ExoPlayer, which does not run on the JVM. */
 internal class FakePlayer {
-    private val listeners = mutableListOf<Player.Listener>()
+    private val listeners = CopyOnWriteArrayList<Player.Listener>()
+
+    @Volatile
     private var error: PlaybackException? = null
 
     @Volatile
@@ -32,6 +35,6 @@ internal class FakePlayer {
 
     fun fail(code: Int) {
         error = PlaybackException(null, null, code)
-        listeners.toList().forEach { it.onEvents(player, Player.Events(FlagSet.Builder().build())) }
+        listeners.forEach { it.onEvents(player, Player.Events(FlagSet.Builder().build())) }
     }
 }
