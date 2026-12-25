@@ -2,6 +2,11 @@ package me.azraftaohid.miniclient.protocol
 
 import java.io.IOException
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -22,4 +27,27 @@ internal suspend fun <T> Call.await(read: (Response) -> T): T = suspendCancellab
         override fun onResponse(call: Call, response: Response) =
             continuation.resumeWith(runCatching { response.use(read) })
     })
+}
+
+/**
+ * Like [await], but [read] can suspend, and it has always ended when this returns. So after a cancellation too, nothing
+ * goes on writing what [read] was writing.
+ */
+internal suspend fun <T> Call.awaitToEnd(read: suspend (Response) -> T): T = coroutineScope {
+    val reading = async(Dispatchers.IO) {
+        try {
+            execute().use { read(it) }
+        } catch (e: IOException) {
+            // A cancellation also closes the connection, and must not look like a lost one.
+            ensureActive()
+            throw e
+        }
+    }
+    try {
+        reading.await()
+    } catch (e: CancellationException) {
+        // This ends a blocked read. The scope waits until it has ended.
+        this@awaitToEnd.cancel()
+        throw e
+    }
 }

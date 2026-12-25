@@ -304,6 +304,17 @@ class RemoteFiles(
         return server.address.copy(path = RemotePath(findRootOf(file, server).segments + file.segments)).url
     }
 
+    /**
+     * Everything needed to send or receive the bytes of [path]. Only for `transfers`, which streams them itself
+     * (Blueprint section 4.2, rule 4). Everyone else uses the other functions.
+     *
+     * @param isFolder whether [path] is a folder. Otherwise it is a file as in [fileInfo].
+     */
+    suspend fun transferApi(serverId: String, path: RemotePath, isFolder: Boolean): MiniserveApi {
+        val server = find(serverId)
+        return apiFor(server, if (isFolder) findRoot(server) else findRootOf(path, server))
+    }
+
     /** Finds out where an absolute web address leads. Asks the server only if it is one of its own (`B-22`). */
     suspend fun resolveLink(serverId: String, url: String): RemoteLink {
         val server = find(serverId)

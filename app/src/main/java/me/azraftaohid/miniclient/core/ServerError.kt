@@ -148,6 +148,22 @@ sealed interface ServerError {
         override val message get() = "The file cannot be stored on this phone. There may not be enough free space."
     }
 
+    /**
+     * Android did not create or keep the file in its Downloads folder (`XFER-01`).
+     *
+     * @property reason Android's own explanation, or null if it gave none
+     */
+    data class DownloadRefused(val reason: String?) : ServerError {
+        override val message
+            get() = "Android did not store the file in the Downloads folder" + if (reason.isNullOrBlank()) "." else ": $reason"
+    }
+
+    /** The server ends a failed archive like a complete one, so only its content shows the failure (`B-11`). */
+    data object BrokenArchive : ServerError {
+        override val message
+            get() = "The server could not finish the archive. The folder may contain a broken link or a file that the server cannot read."
+    }
+
     data object UnreadableUpload : ServerError {
         override val message get() = "The file on this phone cannot be read. It may have been changed or deleted."
     }

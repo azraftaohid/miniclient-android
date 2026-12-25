@@ -15,6 +15,7 @@ import me.azraftaohid.miniclient.ServerRemover
 import me.azraftaohid.miniclient.core.Scheme
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.editing.DraftStore
+import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.protocol.ApprovedCertificate
 import me.azraftaohid.miniclient.protocol.HttpClients
 import me.azraftaohid.miniclient.protocol.address
@@ -39,6 +40,9 @@ import me.azraftaohid.miniclient.storage.JsonStore
 import me.azraftaohid.miniclient.storage.SecretBox
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.newKey
+import me.azraftaohid.miniclient.transfers.DownloadsInFolder
+import me.azraftaohid.miniclient.transfers.TransferEngine
+import me.azraftaohid.miniclient.transfers.TransferQueue
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Credentials
@@ -82,8 +86,12 @@ class ServersViewModelTest {
         passwords = PasswordStore(folder.root, SecretBox { key }, scope)
         val clients = HttpClients(trusting(authority))
         val settings = SettingsStore(folder.root, folder.root, scope)
+        val transfers = TransferEngine(
+            TransferQueue(folder.root, scope), RemoteFiles(servers, passwords, clients),
+            DownloadsInFolder(folder.root.resolve("downloads")), scope,
+        )
         val remover = ServerRemover(
-            servers, passwords, settings, clients, DraftStore(folder.root), folder.root.resolve("preview"),
+            servers, passwords, settings, clients, DraftStore(folder.root), transfers, folder.root.resolve("preview"),
         )
         viewModel = ServersViewModel(
             servers, passwords, ServerConnector(clients) { listOf(ip) },

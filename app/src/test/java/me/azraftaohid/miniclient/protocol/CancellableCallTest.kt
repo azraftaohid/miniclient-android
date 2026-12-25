@@ -1,11 +1,13 @@
 package me.azraftaohid.miniclient.protocol
 
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -101,5 +103,60 @@ class CancellableCallTest {
             readFailure.await()
         }
         assertTrue(closed.get().isCanceled())
+    }
+
+    @Test
+    fun `awaitToEnd returns what was read, also if reading suspends`() = runBlocking {
+        server.enqueue(MockResponse(body = "hello"))
+        val text = call().awaitToEnd { response ->
+            delay(10)
+            response.body.string()
+        }
+        assertEquals("hello", text)
+    }
+
+    @Test
+    fun `awaitToEnd passes on failures`() {
+        server.enqueue(MockResponse(body = "hello"))
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { call().awaitToEnd { error("Cannot read this") } }
+        }
+        server.close()
+        assertThrows(IOException::class.java) { runBlocking { call().awaitToEnd { } } }
+    }
+
+    @Test
+    fun `awaitToEnd stops waiting for an answer when it is cancelled`() = runBlocking {
+        server.enqueue(MockResponse.Builder().headersDelay(30, TimeUnit.SECONDS).build())
+        val call = call()
+        val job = launch(Dispatchers.Default) { call.awaitToEnd { } }
+        server.takeRequest()
+        withTimeout(1_000) { job.cancelAndJoin() }
+        assertTrue(call.isCanceled())
+    }
+
+    @Test
+    fun `after a cancellation, awaitToEnd returns only when nothing is being read any more`() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder().body("x".repeat(100_000)).throttleBody(1_000, 1, TimeUnit.SECONDS).build(),
+        )
+        val reading = CompletableDeferred<Unit>()
+        val hasEnded = AtomicBoolean()
+        val job = launch(Dispatchers.Default) {
+            call().awaitToEnd { response ->
+                try {
+                    response.body.source().require(1)
+                    reading.complete(Unit)
+                    response.body.bytes()
+                } finally {
+                    // Like a last piece that is still being written to a file.
+                    Thread.sleep(200)
+                    hasEnded.set(true)
+                }
+            }
+        }
+        reading.await()
+        withTimeout(1_000) { job.cancelAndJoin() }
+        assertTrue(hasEnded.get())
     }
 }

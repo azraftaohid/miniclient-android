@@ -1,0 +1,305 @@
+package me.azraftaohid.miniclient.transfers
+
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import me.azraftaohid.miniclient.core.RemoteRef
+import me.azraftaohid.miniclient.core.ServerError
+import me.azraftaohid.miniclient.core.ServerException
+import me.azraftaohid.miniclient.files.RemoteFiles
+import me.azraftaohid.miniclient.storage.DownloadsFolder
+
+/**
+ * @property bytes how much of the file is on the phone
+ * @property totalBytes null if the server did not say, as with archives
+ */
+data class TransferProgress(val bytes: Long, val totalBytes: Long?, val bytesPerSecond: Long)
+
+/**
+ * Runs the transfers, three at a time. It does not depend on a screen or a service.
+ *
+ * Transfers that were unfinished when the app was closed become [TransferState.PAUSED]. Nothing runs again until
+ * [continueUnfinished], because Android may have started the app only for a short job (`A-11`).
+ *
+ * A change that was begun always finishes, even if its caller is cancelled.
+ *
+ * @param queue create only one engine for it
+ * @param scope must not be cancelled while the app lives, and not be the one of the [queue]. If that were cancelled, a
+ *   transfer could wait forever to write its last state.
+ * @param wait waits before another attempt
+ */
+class TransferEngine(
+    private val queue: TransferQueue,
+    files: RemoteFiles,
+    private val downloads: DownloadsFolder,
+    private val scope: CoroutineScope,
+    private val time: TimeSource = TimeSource.Monotonic,
+    private val wait: suspend (Duration) -> Unit = { delay(it) },
+) {
+    private val task = DownloadTask(files, downloads, queue)
+    private val slots = Semaphore(SLOTS)
+
+    /** Keeps the functions below from overtaking each other. The jobs never wait for it, so it may wait for them. */
+    private val control = Mutex()
+    private val jobs = ConcurrentHashMap<String, Job>()
+
+    private val restored = scope.launch {
+        queue.updateAll {
+            if (it.state.isUnfinished) it.copy(state = TransferState.PAUSED, message = PAUSED_MESSAGE) else it
+        }
+    }
+
+    /** In the order in which they were added. */
+    val items: Flow<List<TransferItem>> = flow {
+        restored.join()
+        emitAll(queue.items)
+    }
+
+    private val running = MutableStateFlow(emptyMap<String, TransferProgress>())
+
+    /** By the ID of the transfer, and only for those that are receiving. Each changes at most every 100 ms. */
+    val progress: StateFlow<Map<String, TransferProgress>> = running.asStateFlow()
+
+    /**
+     * Adds a download and starts it as soon as possible.
+     *
+     * @param source for [TransferKind.DOWNLOAD_FILE], the root stands for the server's address if that leads to a file.
+     *   For all others, this is a folder.
+     * @param name what to call the file on the phone. For an archive, this is the name of the folder, and gets the
+     *   extension of the archive.
+     * @return the ID of the transfer
+     */
+    suspend fun download(source: RemoteRef, kind: TransferKind, name: String): String {
+        val id = UUID.randomUUID().toString()
+        val fileName = if (kind.archive != null) "$name.${kind.archive.extension}" else name
+        exclusively {
+            queue.add(TransferItem(id, source.serverId, source.path, kind, fileName))
+            start(id)
+        }
+        return id
+    }
+
+    /** Stops an unfinished transfer and deletes its file. Does nothing if it has ended in the meantime. */
+    suspend fun cancel(id: String) = exclusively {
+        jobs[id]?.cancelAndJoin()
+        val item = queue.find(id)
+        if (item != null && item.state.isUnfinished) {
+            queue.update(id) { it.copy(state = TransferState.CANCELLED, message = null) }
+            deleteFile(item)
+        }
+    }
+
+    /** Starts a transfer again that has failed, was cancelled or is waiting. It continues where that is possible. */
+    suspend fun retry(id: String) = exclusively {
+        when (queue.find(id)?.state) {
+            null, TransferState.QUEUED, TransferState.RUNNING, TransferState.COMPLETED -> Unit
+            else -> restart(id)
+        }
+    }
+
+    /** Starts everything that waits, also what the app was doing when it was closed. */
+    suspend fun continueUnfinished() = restartAll(TransferState.PAUSED, TransferState.WAITING_FOR_NETWORK)
+
+    /** Starts what has given up on the network. Call this when the phone has one again. */
+    suspend fun networkAvailable() = restartAll(TransferState.WAITING_FOR_NETWORK)
+
+    /** How many transfers of this server are running or waiting. */
+    suspend fun countUnfinished(serverId: String): Int =
+        items.first().count { it.serverId == serverId && it.state.isUnfinished }
+
+    /** Stops and forgets all transfers of a server (`INV-8`). Only completed files stay on the phone. */
+    suspend fun deleteForServer(serverId: String) = exclusively {
+        val ids = queue.items.first().filter { it.serverId == serverId }.map { it.id }.toSet()
+        val active = ids.mapNotNull { jobs[it] }
+        active.forEach { it.cancel() }
+        active.joinAll()
+        // Read again, because a job can have created a file until now.
+        queue.items.first().filter { it.id in ids && it.state != TransferState.COMPLETED }.forEach { deleteFile(it) }
+        queue.remove(ids)
+    }
+
+    private suspend fun exclusively(block: suspend () -> Unit) {
+        restored.join()
+        control.withLock {
+            // Otherwise a transfer could be left without a job and never go on.
+            withContext(NonCancellable) { block() }
+        }
+    }
+
+    private suspend fun restartAll(vararg states: TransferState) = exclusively {
+        queue.items.first().filter { it.state in states }.forEach { restart(it.id) }
+    }
+
+    private suspend fun restart(id: String) {
+        // It can still be waiting, or be about to end after it has written its last state.
+        jobs[id]?.cancelAndJoin()
+        val item = queue.update(id) {
+            if (it.state == TransferState.COMPLETED) it else it.copy(state = TransferState.QUEUED, message = null)
+        }
+        if (item?.state == TransferState.QUEUED) start(id)
+    }
+
+    private fun start(id: String) {
+        val job = scope.launch(start = CoroutineStart.LAZY) { run(id) }
+        // Before the job can do anything, so that it is never missing here while it runs (XFER-03).
+        jobs[id] = job
+        job.invokeOnCompletion { jobs.remove(id, job) }
+        job.start()
+    }
+
+    private suspend fun run(id: String) {
+        try {
+            transfer(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A mistake in the app. If this closed it, the same transfer would do it again after the next start.
+            fail(id, "The app could not handle this transfer" + (e.message?.let { ": $it" } ?: "."), deletesFile = true)
+        }
+    }
+
+    /** Tries until the transfer has ended or waits for the network. */
+    private suspend fun transfer(id: String) {
+        var failures = 0
+        var failuresWithoutProgress = 0
+        var furthest = 0L
+        while (true) {
+            var reached = 0L
+            val error = slots.withPermit { attempt(id) { reached = it } } ?: return
+            if (!error.meansNoConnection) return fail(id, error.message, deletesFile = error.isAboutStorage)
+
+            failures++
+            // An archive starts from zero each time, so it has to get further than ever before.
+            failuresWithoutProgress = if (reached > furthest) 0 else failuresWithoutProgress + 1
+            furthest = maxOf(furthest, reached)
+            if (failuresWithoutProgress == MOST_FAILURES) {
+                queue.update(id) { it.copy(state = TransferState.WAITING_FOR_NETWORK, message = error.message) }
+                return
+            }
+            queue.update(id) { it.copy(state = TransferState.RETRYING, message = error.message) }
+            wait(retryDelays[minOf(failures, retryDelays.size) - 1])
+            queue.update(id) { it.copy(state = TransferState.QUEUED, message = null) }
+        }
+    }
+
+    /** Returns why the attempt has failed, or null if the transfer is complete or was removed. */
+    private suspend fun attempt(id: String, onReached: (Long) -> Unit): ServerError? {
+        queue.update(id) { it.copy(state = TransferState.RUNNING, message = null) } ?: return null
+        val meter = ProgressMeter(time)
+        return try {
+            task.run(id) { position, size, count ->
+                onReached(position)
+                meter.add(position, size, count)?.let { now -> running.update { it + (id to now) } }
+            }
+            null
+        } catch (e: ServerException) {
+            e.error
+        } finally {
+            running.update { it - id }
+        }
+    }
+
+    /** @param deletesFile otherwise [retry] can continue it, unless it is an archive */
+    private suspend fun fail(id: String, message: String, deletesFile: Boolean) {
+        val item = queue.find(id) ?: return
+        // First, because a full phone may need this space to write the state.
+        if (deletesFile || item.kind.archive != null) deleteFile(item)
+        queue.update(id) { it.copy(state = TransferState.FAILED, message = message) }
+    }
+
+    private suspend fun deleteFile(item: TransferItem) {
+        val uri = item.uri ?: return
+        withContext(Dispatchers.IO) { downloads.deleteUnfinished(uri) }
+    }
+
+    companion object {
+        const val PAUSED_MESSAGE = "The app was closed before this was complete."
+
+        private const val SLOTS = 3
+        private const val MOST_FAILURES = 5
+
+        /** After the first, second and every later failure. */
+        private val retryDelays = listOf(2, 4, 8, 16, 32, 60).map { it.seconds }
+
+        /**
+         * Whether the same request can succeed later. Android also reports a secure connection that breaks in the
+         * middle of a file as a failure of HTTPS.
+         */
+        private val ServerError.meansNoConnection: Boolean
+            get() = this is ServerError.UnknownHost || this is ServerError.Unreachable ||
+                this == ServerError.ConnectionLost || this == ServerError.SecureConnectionFailed
+
+        private val ServerError.isAboutStorage: Boolean
+            get() = this == ServerError.CannotStore || this is ServerError.DownloadRefused
+    }
+}
+
+/** Measures one attempt. The part that was there before does not count for the speed. */
+private class ProgressMeter(private val time: TimeSource) {
+    private var lastReport: TimeMark? = null
+    private var windowStart: TimeMark? = null
+    private var windowBytes = 0L
+    private var bytesPerSecond = 0L
+    private var hasFullWindow = false
+
+    /** Returns null if the last report was less than 100 ms ago. */
+    fun add(position: Long, size: Long?, count: Int): TransferProgress? {
+        val start = windowStart
+        if (start == null) {
+            // Nobody knows how long the first bytes were on their way.
+            windowStart = time.markNow()
+        } else {
+            windowBytes += count
+            measure(start.elapsedNow())
+        }
+        if (lastReport?.let { it.elapsedNow() < REPORT_INTERVAL } == true) return null
+        lastReport = time.markNow()
+        return TransferProgress(position, size, bytesPerSecond)
+    }
+
+    private fun measure(elapsed: Duration) {
+        val isFull = elapsed >= WINDOW
+        // The first second has no earlier window to show.
+        if (elapsed > Duration.ZERO && (isFull || !hasFullWindow)) {
+            bytesPerSecond = (windowBytes / elapsed.toDouble(DurationUnit.SECONDS)).toLong()
+        }
+        if (isFull) {
+            hasFullWindow = true
+            windowStart = time.markNow()
+            windowBytes = 0
+        }
+    }
+
+    private companion object {
+        val REPORT_INTERVAL = 100.milliseconds
+        val WINDOW = 1.seconds
+    }
+}

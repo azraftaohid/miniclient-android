@@ -1,8 +1,10 @@
 package me.azraftaohid.miniclient
 
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.Scheme
@@ -10,8 +12,11 @@ import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.TextDocument
 import me.azraftaohid.miniclient.editing.Draft
 import me.azraftaohid.miniclient.editing.DraftStore
+import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.protocol.HttpClients
+import me.azraftaohid.miniclient.protocol.address
 import me.azraftaohid.miniclient.protocol.approved
+import me.azraftaohid.miniclient.protocol.file
 import me.azraftaohid.miniclient.servers.PasswordStore
 import me.azraftaohid.miniclient.servers.ServerBelongings
 import me.azraftaohid.miniclient.servers.ServerProfile
@@ -23,6 +28,16 @@ import me.azraftaohid.miniclient.storage.StartupBehavior
 import me.azraftaohid.miniclient.storage.allFiles
 import me.azraftaohid.miniclient.storage.newKey
 import me.azraftaohid.miniclient.storage.withStores
+import me.azraftaohid.miniclient.transfers.DownloadsInFolder
+import me.azraftaohid.miniclient.transfers.TransferEngine
+import me.azraftaohid.miniclient.transfers.TransferKind
+import me.azraftaohid.miniclient.transfers.TransferQueue
+import me.azraftaohid.miniclient.transfers.TransferState
+import me.azraftaohid.miniclient.transfers.activeConnections
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,14 +64,16 @@ class ServerRemoverTest {
         val settings = SettingsStore(folder.root, folder.root, scope)
         val clients = HttpClients()
         val drafts = DraftStore(folder.root)
+        val downloads = DownloadsInFolder(folder.root.resolve("Download"))
+        val transfers = TransferEngine(
+            TransferQueue(folder.root, scope), RemoteFiles(servers, passwords, clients), downloads, scope,
+        )
         val previews = folder.root.resolve("preview")
-        val remover = ServerRemover(servers, passwords, settings, clients, drafts, previews)
+        val remover = ServerRemover(servers, passwords, settings, clients, drafts, transfers, previews)
 
         /** Both servers have the same address, so only the ID tells them apart (`A-14`). */
-        suspend fun add(id: String): ServerProfile {
-            val server = ServerProfile(
-                id, "Server $id", ServerAddress(Scheme.HTTPS, "nas", 443), "me", certificate, createdAt = 1,
-            )
+        suspend fun add(id: String, address: ServerAddress = ServerAddress(Scheme.HTTPS, "nas", 443)): ServerProfile {
+            val server = ServerProfile(id, "Server $id", address, "me", certificate, createdAt = 1)
             servers.save(server)
             passwords.save(id, "secret $id")
             previews.resolve(id).apply { mkdirs() }.resolve("page.pdf").writeText("x")
@@ -66,6 +83,11 @@ class ServerRemoverTest {
 
         suspend fun addDraft(serverId: String, name: String) =
             drafts.create(RemoteRef(serverId, RemotePath(listOf(name))), TextDocument("draft for $serverId"))
+
+        suspend fun download(serverId: String, name: String): String {
+            val source = RemoteRef(serverId, RemotePath(listOf(name)))
+            return transfers.download(source, TransferKind.DOWNLOAD_FILE, "$serverId-$name")
+        }
     }
 
     @Test
@@ -116,6 +138,47 @@ class ServerRemoverTest {
                 assertEquals(ServerBelongings(drafts = 2, transfers = 0), remover.belongingsOf("b"))
                 remover.remove("a")
                 assertEquals(ServerBelongings(drafts = 0, transfers = 0), remover.belongingsOf("a"))
+            }
+        }
+    }
+
+    @Test
+    fun `transfers are cancelled and forgotten, but complete downloads stay`() {
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.url.encodedPath == "/done.txt") {
+                        file("done")
+                    } else {
+                        file("x".repeat(1_000_000)).newBuilder()
+                            .throttleBody(10_000, 100, TimeUnit.MILLISECONDS).build()
+                    }
+            }
+            server.start()
+            withStores { scope ->
+                withTimeout(20_000) {
+                    with(Fixture(scope)) {
+                        for (id in listOf("a", "b")) add(id, server.address())
+                        val done = listOf("a", "b").map { download(it, "done.txt") }
+                        val running = listOf("a", "b").map { download(it, "running.txt") }
+                        transfers.items.first { items ->
+                            items.filter { it.id in done }.all { it.state == TransferState.COMPLETED }
+                        }
+                        transfers.progress.first { it.keys == running.toSet() }
+                        assertEquals(2, clients.activeConnections)
+                        assertEquals(ServerBelongings(drafts = 2, transfers = 1), remover.belongingsOf("a"))
+
+                        withTimeout(2_000) { remover.remove("a") }
+
+                        assertEquals(listOf(done[1], running[1]), transfers.items.first().map { it.id })
+                        assertEquals(ServerBelongings(drafts = 0, transfers = 0), remover.belongingsOf("a"))
+                        assertEquals(ServerBelongings(drafts = 2, transfers = 1), remover.belongingsOf("b"))
+                        assertEquals(listOf("a-done.txt", "b-done.txt"), downloads.published.map { it.name })
+                        assertEquals(listOf("b-running.txt"), downloads.unfinished.map { it.name })
+                        assertEquals(1, clients.activeConnections)
+                        assertFalse("\"a\"" in folder.root.resolve(TransferQueue.PATH).readText())
+                    }
+                }
             }
         }
     }

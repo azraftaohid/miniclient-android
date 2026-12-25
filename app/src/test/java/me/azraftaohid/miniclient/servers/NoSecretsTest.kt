@@ -6,6 +6,7 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.elementDescriptors
 import kotlinx.serialization.descriptors.elementNames
 import me.azraftaohid.miniclient.core.RemoteRef
+import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.TextDocument
 import me.azraftaohid.miniclient.core.TypedAddress
 import me.azraftaohid.miniclient.editing.Draft
@@ -17,6 +18,10 @@ import me.azraftaohid.miniclient.storage.StartupBehavior
 import me.azraftaohid.miniclient.storage.allFiles
 import me.azraftaohid.miniclient.storage.newKey
 import me.azraftaohid.miniclient.storage.withStores
+import me.azraftaohid.miniclient.transfers.TransferItem
+import me.azraftaohid.miniclient.transfers.TransferKind
+import me.azraftaohid.miniclient.transfers.TransferQueue
+import me.azraftaohid.miniclient.transfers.TransferState
 import me.azraftaohid.miniclient.ui.BrowseRoute
 import me.azraftaohid.miniclient.ui.EditorRoute
 import me.azraftaohid.miniclient.ui.ServersRoute
@@ -44,6 +49,7 @@ class NoSecretsTest {
         RemoteRef.serializer(),
         TextDocument.serializer(),
         Draft.serializer(),
+        TransferItem.serializer(),
         ServersRoute.serializer(),
         BrowseRoute.serializer(),
         ViewerRoute.serializer(),
@@ -103,11 +109,20 @@ class NoSecretsTest {
             SettingsStore(files, noBackup, scope)
                 .update { it.copy(startup = StartupBehavior.SPECIFIC_SERVER, startupServerId = id) }
             PasswordStore(noBackup, SecretBox { key }, scope).save(id, attempt.password)
-            DraftStore(noBackup).create(RemoteRef(id, attempt.address.path.child("a.txt")), TextDocument("x"))
+            val file = attempt.address.path.child("a.txt")
+            DraftStore(noBackup).create(RemoteRef(id, file), TextDocument("x"))
+            TransferQueue(noBackup, scope).add(
+                TransferItem(
+                    "t", id, file, TransferKind.DOWNLOAD_FILE, "a.txt", TransferState.FAILED,
+                    message = ServerError.RedirectsElsewhere(attempt.address.url).message,
+                    uri = "content://media/external/downloads/1", etag = "\"1\"", size = 1,
+                ),
+            )
         }
 
         val written = folder.root.allFiles()
-        assertEquals(setOf("servers.json", "settings.json", "passwords.json", "draft.json"), written.map { it.name }.toSet())
+        val names = setOf("servers.json", "settings.json", "passwords.json", "draft.json", "transfers.json")
+        assertEquals(names, written.map { it.name }.toSet())
         val forms = listOf(password, "S3cret", "p%C3%A4", Base64.getEncoder().encodeToString(password.toByteArray()))
         for (file in written) {
             // In this encoding, every byte is one character.

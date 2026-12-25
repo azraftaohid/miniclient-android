@@ -28,6 +28,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.BufferedSink
 
 /** What an address or folder turned out to be (Blueprint section 5.3). */
@@ -52,6 +53,37 @@ data class FileInfo(val name: String?, val contentType: String?, val size: Long?
 class FileContent(val info: FileInfo, val bytes: ByteArray)
 
 /**
+ * Where an interrupted download can continue.
+ *
+ * @property position the number of bytes that are already there
+ * @property etag of the version that they belong to. It must be a strong one.
+ */
+class ResumePoint(val position: Long, val etag: String)
+
+/**
+ * The answer to a download, before its content is read.
+ *
+ * Upstream continues at a [ResumePoint] even if the file has changed (`N-7`), so the caller has to compare the tag and
+ * [position] itself (`B-10`).
+ *
+ * @property info describes the whole file, also if only the rest of it follows
+ * @property position where in the file the content begins, or null if the server did not say. If it equals the size,
+ *   there is nothing left to send.
+ */
+class Download internal constructor(val info: FileInfo, val position: Long?, private val body: ResponseBody) {
+    /** Reads the content to its end, and passes on each piece with its length. Blocks. */
+    fun read(onBytes: (ByteArray, Int) -> Unit) {
+        val source = body.source()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = source.read(buffer)
+            if (count < 0) return
+            onBytes(buffer, count)
+        }
+    }
+}
+
+/**
  * Every request to one miniserve. All functions throw [ServerException] if they fail.
  *
  * @param root the path of the server's root in URLs, from [Listing.root]. Until a listing has been
@@ -65,8 +97,9 @@ class MiniserveApi(
     private val client = clients.clientFor(access)
     private val serverUrl = access.address.url.toHttpUrl()
 
-    // After an upload, the server may still have to copy the file to another disk.
-    private val uploadClient by lazy {
+    // After an upload, the server may still have to copy the file to another disk. And it builds a whole .zip before it
+    // sends the first byte.
+    private val patientClient by lazy {
         client.newBuilder().readTimeout(5, TimeUnit.MINUTES).writeTimeout(5, TimeUnit.MINUTES).build()
     }
 
@@ -87,10 +120,10 @@ class MiniserveApi(
         // Null stands for a viewer page, which needs a second request.
         val page = send(Request.Builder().url(url).build()) { response ->
             response.throwIfFailed()
-            val isHtml = response.body.contentType()?.let { it.type == "text" && it.subtype == "html" } == true
             when {
-                response.isFile -> response.fileInfo().let { if (isHtml) ServerPage.Website(it) else ServerPage.File(it) }
-                !isHtml -> throw ServerException(ServerError.NotMiniserve)
+                response.isFile ->
+                    response.fileInfo().let { if (response.isHtml) ServerPage.Website(it) else ServerPage.File(it) }
+                !response.isHtml -> throw ServerException(ServerError.NotMiniserve)
                 else -> {
                     val html = response.body.readAtMost(MAX_PAGE_BYTES).decodeToString()
                     when (val parsed = ListingParser.parse(html, response.request.url)) {
@@ -145,6 +178,64 @@ class MiniserveApi(
         }
     }
 
+    /**
+     * Downloads a file, or the rest of it. [read] runs on a thread that it may block, and has always ended when this
+     * returns.
+     *
+     * @param resume asks only for the rest. The server may still send everything, or the rest of another version.
+     * @param isPage whether [file] is a folder that shows its index page instead of a list
+     */
+    suspend fun <T> downloadFile(
+        file: RemotePath,
+        resume: ResumePoint? = null,
+        isPage: Boolean = false,
+        read: suspend (Download) -> T,
+    ): T {
+        val url = urlOf(root.segments + file.segments, isFolder = isPage)
+        val request = downloadRequest(url, "true")
+        if (resume != null) request.header("Range", "bytes=${resume.position}-").header("If-Range", resume.etag)
+        return explainFailures {
+            client.newCall(request.build()).awaitToEnd { read(it.toDownload(url, isRest = resume != null)) }
+        }
+    }
+
+    /**
+     * Downloads a folder as an archive, always from its start. An archive that failed on the server ends like a
+     * complete one, so the caller has to check its content (`B-11`).
+     *
+     * @param read as in [downloadFile]
+     */
+    suspend fun <T> downloadArchive(folder: RemotePath, format: ArchiveFormat, read: suspend (Download) -> T): T {
+        val url = urlOf(root.segments + folder.segments, isFolder = true)
+        return explainFailures {
+            patientClient.newCall(downloadRequest(url, format.queryValue).build()).awaitToEnd { response ->
+                val download = response.toDownload(url, isRest = false)
+                // A folder with an index page answers with that page.
+                if (response.isHtml) throw ServerException(ServerError.NotAFile)
+                read(download)
+            }
+        }
+    }
+
+    /** Asks for the file itself (`B-14`) without compression (`B-13`). */
+    private fun downloadRequest(url: HttpUrl, download: String): Request.Builder = Request.Builder()
+        .url(url.newBuilder().addQueryParameter("download", download).build())
+        .header("Accept-Encoding", "identity")
+
+    /** @param isRest whether only the rest of the file was asked for */
+    private fun Response.toDownload(requested: HttpUrl, isRest: Boolean): Download {
+        val range = contentRange.matchEntire(header("Content-Range").orEmpty())
+        val size = range?.groupValues?.get(2)?.toLongOrNull()
+        if (isRest && code == 416) {
+            // There is nothing after the position. The body is empty, or a proxy's error page.
+            val position = size?.takeIf { isFile && comesFrom(requested) }
+            return Download(fileInfo().copy(size = size), position, ByteArray(0).toResponseBody())
+        }
+        throwIfNotFile(requested, mayBeRest = isRest)
+        if (code == 206) return Download(fileInfo().copy(size = size), range?.groupValues?.get(1)?.toLongOrNull(), body)
+        return Download(fileInfo(), position = 0, body)
+    }
+
     /** Whether [path] is a folder. miniserve redirects a folder without a slash to the same path with one (`B-22`). */
     suspend fun isFolder(path: RemotePath): Boolean =
         send(Request.Builder().url(urlOf(root.segments + path.segments)).head().build()) { response ->
@@ -195,7 +286,7 @@ class MiniserveApi(
             .header("X-File-Hash", file.sha256)
             .header("X-File-Hash-Function", "SHA256")
             .post(UploadBody(file, job::isActive, onProgress))
-        return change(uploadClient, request) { response ->
+        return change(patientClient, request) { response ->
             if (response.code == 409) throw ServerException(ServerError.NameTaken(file.name))
         }
     }
@@ -290,8 +381,10 @@ class MiniserveApi(
         request: Request,
         client: OkHttpClient = this.client,
         read: (Response) -> T,
-    ): T = try {
-        client.newCall(request).await(read)
+    ): T = explainFailures { client.newCall(request).await(read) }
+
+    private inline fun <T> explainFailures(block: () -> T): T = try {
+        block()
     } catch (e: ServerException) {
         throw e
     } catch (e: IOException) {
@@ -318,9 +411,9 @@ class MiniserveApi(
     }
 
     /** Refuses web pages, and answers that were redirected to another path (`INV-19`). */
-    private fun Response.throwIfNotFile(requested: HttpUrl) {
+    private fun Response.throwIfNotFile(requested: HttpUrl, mayBeRest: Boolean = false) {
         throwIfFailed()
-        if (!isFile || code != 200 || request.url.encodedPath != requested.encodedPath) {
+        if (!isFile || !(code == 200 || code == 206 && mayBeRest) || !comesFrom(requested)) {
             throw ServerException(ServerError.NotAFile)
         }
     }
@@ -334,6 +427,14 @@ class MiniserveApi(
 
         /** Every file from miniserve has this header, and no page does (`B-12`). */
         val Response.isFile: Boolean get() = header("Content-Disposition") != null
+
+        val Response.isHtml: Boolean
+            get() = body.contentType()?.let { it.type == "text" && it.subtype == "html" } == true
+
+        fun Response.comesFrom(requested: HttpUrl): Boolean = request.url.encodedPath == requested.encodedPath
+
+        /** The first position and the size of the whole file. A star stands for either if it is unknown. */
+        val contentRange = Regex("""bytes (?:(\d+)-\d+|\*)/(\d+|\*)""")
 
         fun Response.fileInfo() = FileInfo(
             name = fileNameFrom(header("Content-Disposition").orEmpty()),
