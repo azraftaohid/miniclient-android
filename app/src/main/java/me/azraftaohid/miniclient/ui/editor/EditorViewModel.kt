@@ -13,6 +13,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,6 +25,7 @@ import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.TextDocument
+import me.azraftaohid.miniclient.core.ViewerKind
 import me.azraftaohid.miniclient.core.renamedUploadName
 import me.azraftaohid.miniclient.editing.DocumentSaver
 import me.azraftaohid.miniclient.editing.Draft
@@ -35,6 +37,7 @@ import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.ui.common.isUsableName
+import me.azraftaohid.miniclient.ui.markdown.MarkdownSource
 
 internal sealed interface EditorContent {
     data object Loading : EditorContent
@@ -61,6 +64,9 @@ internal sealed interface EditorContent {
  */
 internal data class LeaveQuestion(val canKeep: Boolean, val canDiscard: Boolean)
 
+/** What is shown of a Markdown file. On a wide screen, the preview is next to the text. */
+internal enum class EditorTab { EDIT, PREVIEW }
+
 /** What the user has to decide about a save. */
 internal sealed interface SaveQuestion {
     /** The [result] of the last save. See [dialogFor]. */
@@ -80,6 +86,11 @@ internal sealed interface SaveQuestion {
  * @property hasChanges whether the draft has unsaved changes. This lags behind the typing for up to a second.
  * @property question what the user has to decide about a save, or null
  * @property notice what the user has to know about the last save, or null
+ * @property wordWrap null until the setting has been read. Changing it here does not change the setting.
+ * @property find null while the find bar is closed
+ * @property jumps changes whenever the text has to scroll to the selection
+ * @property preview what links and images in a Markdown file refer to, or null for other files
+ * @property tab matters only for Markdown
  * @property isClosed whether the screen has to close
  */
 internal data class EditorState(
@@ -93,6 +104,11 @@ internal data class EditorState(
     val question: SaveQuestion? = null,
     val notice: String? = null,
     val lineNumbers: Boolean = true,
+    val wordWrap: Boolean? = null,
+    val find: EditorFind? = null,
+    val jumps: Int = 0,
+    val preview: MarkdownSource? = null,
+    val tab: EditorTab = EditorTab.EDIT,
     val isClosed: Boolean = false,
 )
 
@@ -127,13 +143,19 @@ internal class EditorViewModel(
     private var leavesWhenSaved = false
     private var loading: Job? = null
     private var copying: Job? = null
+    private var searching: Job? = null
 
     init {
+        drafts.setOpen(draftId, true)
         load()
         viewModelScope.launch {
-            settings.settings.collect { new -> current.update { it.copy(lineNumbers = new.lineNumbers) } }
+            settings.settings.collect { new ->
+                current.update { it.copy(lineNumbers = new.lineNumbers, wordWrap = it.wordWrap ?: new.wordWrap) }
+            }
         }
     }
+
+    override fun onCleared() = drafts.setOpen(draftId, false)
 
     private val editable: EditorContent.Editable? get() = current.value.content as? EditorContent.Editable
 
@@ -199,8 +221,10 @@ internal class EditorViewModel(
         // Two answers can arrive in the wrong order.
         if (new.changedAt < (draft?.changedAt ?: 0)) return
         draft = new
+        val isMarkdown = FileTypes.viewerKind(new.path.name.orEmpty()) == ViewerKind.MARKDOWN
         current.update {
             it.copy(
+                preview = if (isMarkdown) MarkdownSource(files, new.serverId, new.path) else null,
                 serverId = new.serverId,
                 name = new.path.name.orEmpty(),
                 canRename = new.isNewFile && new.unfinishedReplace == null,
@@ -440,6 +464,76 @@ internal class EditorViewModel(
         refreshDraft()
     }
 
+    // Tools
+
+    fun toggleWordWrap() = current.update { it.copy(wordWrap = it.wordWrap != true) }
+
+    fun selectTab(tab: EditorTab) = current.update { it.copy(tab = tab) }
+
+    fun openFind() {
+        if (current.value.find == null) current.update { it.copy(find = EditorFind(), tab = EditorTab.EDIT) }
+    }
+
+    fun closeFind() {
+        searching?.cancel()
+        current.update { it.copy(find = null) }
+    }
+
+    /** Selects the first match from the cursor on, and counts all of them for as long as the bar is open. */
+    fun find(text: String) = search { it.copy(text = text) }
+
+    fun toggleMatchCase() = search { it.copy(matchCase = !it.matchCase) }
+
+    private fun search(change: (FindQuery) -> FindQuery) {
+        val field = editable?.text ?: return
+        val query = change(current.value.find?.query ?: return)
+        updateFind { it.copy(query = query, matches = null, current = -1, report = null) }
+        if (field.selectNearest(query)) jump()
+        searching?.cancel()
+        searching = viewModelScope.launch {
+            var counted: String? = null
+            var matches = IntArray(0)
+            snapshotFlow { field.text.toString() to field.selection }.collectLatest { (text, selection) ->
+                if (text != counted) {
+                    // A pause in typing saves most of the work.
+                    if (counted != null) delay(COUNT_DELAY_MS)
+                    matches = withContext(Dispatchers.Default) { query.matchesIn(text) { ensureActive() } }
+                    counted = text
+                }
+                updateFind {
+                    it.copy(matches = matches, current = selectedMatch(matches, query.text.length, selection))
+                }
+            }
+        }
+    }
+
+    fun findNext() = withFind { if (selectNext(it.query)) jump() }
+
+    fun findPrevious() = withFind { if (selectPrevious(it.query)) jump() }
+
+    fun setReplacement(text: String) = updateFind { it.copy(replacement = text) }
+
+    fun replaceMatch() = withFind { find ->
+        val count = replaceCurrent(find.query, find.replacement)
+        if (count > 0) jump()
+        updateFind { it.copy(report = replacedReport(count)) }
+    }
+
+    fun replaceAllMatches() = withFind { find ->
+        val count = replaceAll(find.query, find.replacement)
+        updateFind { it.copy(report = replacedReport(count)) }
+    }
+
+    private fun withFind(action: TextFieldState.(EditorFind) -> Unit) {
+        val find = current.value.find?.takeIf { it.query.text.isNotEmpty() } ?: return
+        editable?.text?.action(find)
+    }
+
+    private fun updateFind(change: (EditorFind) -> EditorFind) =
+        current.update { state -> state.copy(find = state.find?.let(change)) }
+
+    private fun jump() = current.update { it.copy(jumps = it.jumps + 1) }
+
     // Leaving
 
     /** Closes the editor, or asks first if there are unsaved changes. */
@@ -490,6 +584,7 @@ internal class EditorViewModel(
     private companion object {
         /** Leaves half a second for storing the draft (`INV-17`). */
         const val COPY_DELAY_MS = 500L
+        const val COUNT_DELAY_MS = 150L
     }
 }
 

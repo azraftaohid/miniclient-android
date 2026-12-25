@@ -302,19 +302,19 @@ class EditorRestoreTest {
             compose.waitUntil(TIMEOUT) { longText(scenario).second }
             val typing = longestBlockDuring {
                 // Real key presses, one letter at a time.
-                InstrumentationRegistry.getInstrumentation().sendStringSync("typed")
+                InstrumentationRegistry.getInstrumentation().sendStringSync("typed\n")
                 compose.waitForIdle()
             }
-            assertEquals(large.length + 5, longText(scenario).first.length)
-            assertTrue("typed" in longText(scenario).first)
+            assertEquals(large.length + 6, longText(scenario).first.length)
+            assertTrue("typed\n" in longText(scenario).first)
 
             val scrolling = longestBlockDuring {
                 repeat(10) { node("editor_long_text").performTouchInput { swipeUp(durationMillis = 60) } }
                 compose.waitForIdle()
             }
             scenario.rotate("editor_long_text")
-            assertTrue("After the rotation", "typed" in longText(scenario).first)
-            repeat(5) { node("editor_undo").performClick() }
+            assertTrue("After the rotation", "typed\n" in longText(scenario).first)
+            repeat(6) { node("editor_undo").performClick() }
             compose.waitForIdle()
             assertEquals("After the undo", large, longText(scenario).first)
             compose.waitUntil(TIMEOUT) {

@@ -1,11 +1,15 @@
 package me.azraftaohid.miniclient.ui.editor
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
@@ -15,11 +19,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -82,6 +88,10 @@ internal interface VisualLines {
 
     /** Where the line begins in the text. */
     fun start(line: Int): Int
+
+    /** The line that shows the character at [offset], and how far that is from the left. */
+    fun lineOf(offset: Int): Int
+    fun x(offset: Int): Float
 }
 
 private class ComposeLines(private val layout: TextLayoutResult) : VisualLines {
@@ -90,18 +100,34 @@ private class ComposeLines(private val layout: TextLayoutResult) : VisualLines {
     override fun top(line: Int) = layout.getLineTop(line)
     override fun baseline(line: Int) = layout.getLineBaseline(line)
     override fun start(line: Int) = layout.getLineStart(line)
+    override fun lineOf(offset: Int) = layout.getLineForOffset(offset.coerceAtMost(layout.layoutInput.text.length))
+    override fun x(offset: Int) =
+        layout.getHorizontalPosition(offset.coerceAtMost(layout.layoutInput.text.length), usePrimaryDirection = true)
 }
 
-/** What a text field tells the line numbers. It is read only while they are drawn. */
+/** What a text field tells the line numbers, which read it only while they are drawn. */
 @Stable
 internal class EditorViewport {
     var lines: () -> VisualLines? by mutableStateOf({ null })
     var scroll: () -> Int by mutableStateOf({ 0 })
+
+    /** Shows the place that is so many pixels from the left and the top, about in the middle. */
+    var showAt: suspend (x: Float, y: Float) -> Unit by mutableStateOf({ _, _ -> })
 }
 
-/** The text field and its line numbers. */
+/**
+ * The text field and its line numbers.
+ *
+ * @param jumps scrolls to the selection whenever this changes. The field itself does that only while it has the focus.
+ */
 @Composable
-internal fun EditorTextArea(text: TextFieldState, lineNumbers: Boolean, modifier: Modifier = Modifier) {
+internal fun EditorTextArea(
+    text: TextFieldState,
+    lineNumbers: Boolean,
+    wordWrap: Boolean,
+    jumps: Int,
+    modifier: Modifier = Modifier,
+) {
     val viewport = remember(text) { EditorViewport() }
     // It stays so, because changing back and forth would close the keyboard.
     var isLong by rememberSaveable(text) { mutableStateOf(text.text.length > LONG_TEXT) }
@@ -109,31 +135,60 @@ internal fun EditorTextArea(text: TextFieldState, lineNumbers: Boolean, modifier
         snapshotFlow { text.text.length > LONG_TEXT }.first { it }
         isLong = true
     }
+    // Saved, so that a rotation does not jump back.
+    var lastJump by rememberSaveable(text) { mutableIntStateOf(jumps) }
+    LaunchedEffect(jumps) {
+        if (jumps == lastJump) return@LaunchedEffect
+        lastJump = jumps
+        // A replacement has to be laid out first.
+        withFrameNanos {}
+        val lines = viewport.lines() ?: return@LaunchedEffect
+        val offset = text.selection.min
+        viewport.showAt(lines.x(offset), lines.top(lines.lineOf(offset)))
+    }
     Row(modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (lineNumbers) Gutter(text, viewport)
         val field = Modifier.weight(1f).fillMaxHeight()
         if (isLong) {
-            LongTextField(text, viewport, field.testTag("editor_long_text"))
+            LongTextField(text, viewport, wordWrap, jumps, field.testTag("editor_long_text"))
         } else {
-            ShortTextField(text, viewport, field.testTag("editor_text"))
+            ShortTextField(text, viewport, wordWrap, field)
         }
     }
 }
 
 @Composable
-private fun ShortTextField(text: TextFieldState, viewport: EditorViewport, modifier: Modifier = Modifier) {
-    val scroll = rememberScrollState()
-    BasicTextField(
-        state = text,
-        modifier = modifier,
-        textStyle = editorStyle.copy(color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        onTextLayout = { layout ->
-            viewport.lines = { layout()?.let(::ComposeLines) }
-            viewport.scroll = { scroll.value }
-        },
-        scrollState = scroll,
-    )
+private fun ShortTextField(
+    text: TextFieldState,
+    viewport: EditorViewport,
+    wordWrap: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val down = rememberScrollState()
+    val sideways = rememberScrollState()
+    BoxWithConstraints(modifier) {
+        val width = maxWidth
+        LaunchedEffect(viewport) {
+            viewport.showAt = { x, y ->
+                down.scrollTo((y - down.viewportSize / 3).toInt())
+                sideways.scrollTo((x - sideways.viewportSize / 2).toInt())
+            }
+        }
+        // The field stays the same when the setting changes, and keeps the keyboard.
+        Box(Modifier.fillMaxSize().then(if (wordWrap) Modifier else Modifier.horizontalScroll(sideways))) {
+            BasicTextField(
+                state = text,
+                modifier = Modifier.fillMaxHeight().widthIn(min = width).testTag("editor_text"),
+                textStyle = editorStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                onTextLayout = { layout ->
+                    viewport.lines = { layout()?.let(::ComposeLines) }
+                    viewport.scroll = { down.value }
+                },
+                scrollState = down,
+            )
+        }
+    }
 }
 
 /**

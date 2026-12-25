@@ -343,6 +343,20 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun `an open editor without changes keeps its draft when another one opens`() = with(setup) {
+        nas.files["b.txt"] = "b"
+        val editor = edit("a.txt")
+        editor.awaitText()
+        val launcher = launcher()
+        onMain { launcher.edit(ref("b.txt")) }
+        launcher.awaitOpen()
+        assertEquals(setOf("a.txt", "b.txt"), drafts().map { it.path.name }.toSet())
+        onMain { editor.onShown() }
+        Thread.sleep(100)
+        assertFalse(editor.state.value.isClosed)
+    }
+
+    @Test
     fun `a new file that was never saved is found again`() = with(setup) {
         val root = ref("x").copy(path = RemotePath.ROOT)
         val launcher = launcher()

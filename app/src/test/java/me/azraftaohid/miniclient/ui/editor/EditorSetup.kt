@@ -71,7 +71,11 @@ internal class EditorSetup(root: File) : AutoCloseable {
     }
 
     /** As if Android had killed the app: nothing is written any more. */
-    fun kill(viewModel: EditorViewModel) = onMain { viewModel.viewModelScope.cancel() }
+    fun kill(viewModel: EditorViewModel) {
+        onMain { viewModel.viewModelScope.cancel() }
+        // The next process does not know which editors were open.
+        drafts().forEach { app.drafts.setOpen(it.id, false) }
+    }
 
     fun EditorViewModel.await(condition: (EditorState) -> Boolean): EditorState =
         runBlocking { withTimeout(10_000) { state.first(condition) } }

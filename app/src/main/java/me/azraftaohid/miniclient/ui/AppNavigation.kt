@@ -240,6 +240,7 @@ private fun Screens(
                 onClose = { navController.ifCurrent(entry) { navController.popBackStack() } },
                 onView = { navController.ifCurrent(entry) { navController.replaceEditorByViewer(it) } },
                 onViewAbove = { navController.ifCurrent(entry) { navController.navigate(ViewerRoute(it.serverId, it.path)) } },
+                onOpenFolder = { navController.ifCurrent(entry) { navController.navigate(BrowseRoute(it.serverId, it.path)) } },
             )
         }
         composable<TransfersRoute> { TransfersScreen() }

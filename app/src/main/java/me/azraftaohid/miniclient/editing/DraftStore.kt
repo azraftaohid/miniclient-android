@@ -10,6 +10,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -154,6 +155,7 @@ fun sha256Of(bytes: ByteArray): String =
 class DraftStore(noBackupFiles: File) {
     private val root = noBackupFiles.resolve(PATH)
     private val access = Mutex()
+    private val open: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /**
      * @param baselineSha256 of the file's bytes on the server, or null for a new file
@@ -219,12 +221,19 @@ class DraftStore(noBackupFiles: File) {
         exclusively { folderOf(id).deleteRecursively() }
     }
 
+    /** Call this while an editor has the draft, so that [deleteUnused] keeps it. */
+    fun setOpen(id: String, isOpen: Boolean) {
+        if (isOpen) open += id else open -= id
+    }
+
     /**
      * Deletes the drafts that nobody needs. An editor that was closed by Android instead of the user leaves one. Call
      * this only when no such editor can come back.
      */
     suspend fun deleteUnused() = exclusively {
-        for (folder in folders()) if (read(folder)?.hasWork == false) folder.deleteRecursively()
+        for (folder in folders()) {
+            if (folder.name !in open && read(folder)?.hasWork == false) folder.deleteRecursively()
+        }
     }
 
     /**
