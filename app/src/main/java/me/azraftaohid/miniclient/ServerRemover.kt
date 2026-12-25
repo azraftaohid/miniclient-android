@@ -18,6 +18,7 @@ import me.azraftaohid.miniclient.transfers.TransferEngine
  * Deletes everything that is stored for a server (`INV-8`). Files that were downloaded completely stay on the phone.
  *
  * @param previews the folder for previews. Those of a server are in a subfolder with its ID.
+ * @param damaged the folder for copies of files that could not be read. They can hold something of any server.
  */
 class ServerRemover(
     private val servers: ServerStore,
@@ -27,6 +28,7 @@ class ServerRemover(
     private val drafts: DraftStore,
     private val transfers: TransferEngine,
     private val previews: File,
+    private val damaged: File,
 ) {
     /** The unfinished work that [remove] would delete in addition to the server itself. */
     suspend fun belongingsOf(serverId: String): ServerBelongings = ServerBelongings(
@@ -47,6 +49,8 @@ class ServerRemover(
         withContext(Dispatchers.IO) { previews.resolve(serverId).deleteRecursively() }
         settings.update { if (it.startupServerId == serverId) it.copy(startupServerId = null) else it }
         passwords.delete(serverId)
+        // Nobody can tell which servers they are about, so all of them go.
+        withContext(Dispatchers.IO) { damaged.deleteRecursively() }
         // After everything on the disk, so that the user can delete the server again if the app is killed before this.
         servers.delete(serverId)
         // Last, because until now a running save could have created the client again. The transfers have ended.

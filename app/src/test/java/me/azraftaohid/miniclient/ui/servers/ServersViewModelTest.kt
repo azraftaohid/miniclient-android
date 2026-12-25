@@ -93,6 +93,7 @@ class ServersViewModelTest {
         )
         val remover = ServerRemover(
             servers, passwords, settings, clients, DraftStore(folder.root), transfers, folder.root.resolve("preview"),
+            folder.root.resolve("damaged"),
         )
         viewModel = ServersViewModel(
             servers, passwords, ServerConnector(clients) { listOf(ip) },

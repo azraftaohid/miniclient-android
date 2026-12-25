@@ -64,13 +64,13 @@ These fill gaps in the owner decisions. Each can be changed without reworking th
 | `A-3` | If the user types an address without `http://` or `https://`, the app tries HTTPS first. It falls back to HTTP only if the server presented no certificate. | This avoids sending traffic unencrypted by accident (`PROT-10`), and a bad certificate always leads to a question instead of a silent downgrade. | Someone who can block HTTPS on a private network can still cause the fallback. The saved address then shows `http://`. Only requiring people to type the scheme would prevent this. |
 | `A-4` | Images hosted on other sites are not loaded in Markdown until the user taps "Load external images". | Loading them reveals that the document was opened (`SEC-04`). | Loading them automatically is a one-line change, but it reopens part of `SEC-04`. |
 | `A-5` | Limits: view text up to 4 MiB (as today), edit up to 1 MiB, render Markdown up to 1 MiB, load images up to 50 MiB, and ask before previewing a PDF over 100 MiB. | Large text fields are slow, and rendering 1 MiB of Markdown took 1.2 s even on the development machine. | The limits are constants in one file. |
-| `A-6` | Text that is not valid UTF-8 can be viewed but not edited. | This is the simplest rule that prevents `EDIT-06`. | Editing other encodings would extend `TextDocument`. |
+| `A-6` | Text that is not valid UTF-8 can be viewed but not edited. A file that is not valid UTF-8 and contains zero bytes, such as most UTF-16 text, is not shown as text. | This is the simplest rule that prevents `EDIT-06`. | Editing other encodings would extend `TextDocument`. |
 | `A-7` | `targetSdk` stays at 36 while `compileSdk` is 37.1. | Targeting 37 makes local network access a runtime permission. Current libraries need 37.1 to compile. | Targeting 37 would add the `ACCESS_LOCAL_NETWORK` prompt to S-9. |
 | `A-8` | Releases are signed on the owner's machine. GitHub Actions runs checks only and never holds the key. | This is the smallest exposure for the signing key. | Signing in CI would add an encrypted secret and a release job. |
 | `A-9` | English text stays in Kotlin code, not string resources. | `OD-4` leaves nothing to translate. | Translating later means extracting the text first. |
 | `A-10` | The README under a folder listing is cut off at a fixed height, with "Open README" for the full page. | An unlimited web view inside a scrolling list is slow and was the source of `VIEW-02`. | Showing it in full only changes the README card in S-15. |
 | `A-11` | After a restart, downloads and uploads up to 25 MiB continue by themselves. Larger uploads and archives wait for a tap on a notification. | Android does not allow a `dataSync` service to start at boot, and background jobs are cut off after minutes, so a large upload would restart forever. | Android has no general way around this while the app is closed. User-initiated jobs might help on Android 14+. See `M-4`. |
-| `A-12` | On Android 15+, transfers pause after 6 hours in the background and continue when the app is opened. | This is a system limit on `dataSync` services. | User-initiated jobs could avoid it on Android 14+. See `M-4`. |
+| `A-12` | On Android 15+, transfers pause after 6 hours in the background. All of them continue when the app is opened. Until then, the recovery job continues what `A-11` allows. | This is a system limit on `dataSync` services. | User-initiated jobs could avoid it on Android 14+. See `M-4`. |
 | `A-13` | The "Go" button for server search is removed. Typing filters the folder. | The server search matches the same names in the same folder (report Section 5, row 6), and it caused `PROT-06`. | None expected. |
 | `A-14` | Two saved servers may have the same address, for example with different accounts. | This removes the silent overwrite in `VIEW-10`. | None expected. |
 | `A-15` | Opening a server always starts at its saved address. The "Last path" text is removed. | The text was never acted on (`VIEW-07`). | Resuming the last folder is a small addition to S-10. |
@@ -542,7 +542,7 @@ These rules must hold at all times. The named tests are written in the listed st
 | `INV-5` | The first request to a new or changed address contains no password. | JVM `ServerConnectorTest` | S-6 |
 | `INV-6` | A public HTTP address is saved only after the user accepts it. No other screen shows this warning. | JVM `ServerConnectorTest`, `PublicAddressTest` | S-6, S-9 |
 | `INV-7` | The Markdown page runs only bundled scripts and cannot reach the network by itself. Links leave the app only for `http`, `https` and `mailto`. | Device `MarkdownSecurityTest` with hostile documents | S-14 |
-| `INV-8` | Deleting a server removes its password, approved certificate, drafts, transfers and previews, and its client from memory. | JVM `ServerRemoverTest` | S-9, S-16, S-21 |
+| `INV-8` | Deleting a server removes its password, approved certificate, drafts, transfers and previews, all copies of damaged files, and its client from memory. | JVM `ServerRemoverTest` | S-9, S-16, S-21 |
 | `INV-9` | Backups contain only the server list and settings. | JVM `BackupRulesTest` compares the XML with the store locations. Manual check in S-27. | S-7 |
 
 ### 6.2 Data integrity
@@ -563,14 +563,14 @@ These rules must hold at all times. The named tests are written in the listed st
 | `INV-21` | A download becomes visible in Downloads only when it is complete. | Contract `ArchiveContractTest`, Device `DownloadsFolderTest` | S-21 |
 | `INV-22` | An upload never replaces an existing file without asking first. | JVM `UploadTaskTest` | S-22, S-25 |
 
-`INV-22` has one unavoidable gap: a file created by someone else between the check and the upload, on an `overwrite` server.
+`INV-22` has one unavoidable gap: a file created by someone else between the check and the end of the upload. This applies to every `--on-duplicate-files` setting, because miniserve looks for the name only when the upload begins **[tested]**.
 
 ### 6.3 Reliability
 
 | ID | Rule | Test | Steps |
 | :--- | :--- | :--- | :--- |
 | `INV-23` | Opening a file sends one request for its content. | JVM `ViewerViewModelTest` counts requests | S-12 |
-| `INV-24` | Cancelling, or leaving a screen, stops its network request within one second. | JVM `CancellableCallTest` | S-4, S-22 |
+| `INV-24` | Cancelling, or leaving a screen, stops its network request within one second. The one exception is the first folder size of a connection, which finishes so that the next folder does not have to ask again (`B-15`). | JVM `CancellableCallTest` | S-4, S-22 |
 | `INV-25` | Every transfer ends as completed, failed or cancelled, or shows why it is waiting. Nothing disappears after a restart. | JVM `TransferEngineTest`, Device `TransferRecoveryTest` | S-21, S-24 |
 | `INV-26` | After a successful change, every open view of that folder is reloaded. | JVM `BrowseViewModelTest` | S-10, S-11 |
 | `INV-27` | Reading a file never uses more memory than its limit, even if the server sends no length. | JVM `BoundedReadTest` | S-4 |

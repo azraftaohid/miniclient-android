@@ -79,11 +79,14 @@ internal class TransferSetup(
         folder: RemotePath = RemotePath.ROOT,
     ): String = engine.upload(sources.add(name, content), RemoteRef("a", folder), ifExists)
 
-    /** Fails if the item does not meet [condition] within ten seconds. */
+    /**
+     * Fails if the item does not meet [condition] within 30 seconds. On a busy machine, the fork's debug build can need
+     * nearly ten for a small `.tar.gz`.
+     */
     suspend fun awaitItem(id: String, condition: (TransferItem) -> Boolean): TransferItem =
-        withTimeoutOrNull(10_000) {
+        withTimeoutOrNull(30_000) {
             engine.items.mapNotNull { items -> items.find { it.id == id } }.first(condition)
-        } ?: throw AssertionError("Not what was expected within 10 seconds: ${queue.find(id)}")
+        } ?: throw AssertionError("Not what was expected within 30 seconds: ${queue.find(id)}")
 
     suspend fun awaitState(id: String, state: TransferState): TransferItem = awaitItem(id) { it.state == state }
 

@@ -71,7 +71,8 @@ class ServerRemoverTest {
             scope,
         )
         val previews = folder.root.resolve("preview")
-        val remover = ServerRemover(servers, passwords, settings, clients, drafts, transfers, previews)
+        val damaged = folder.root.resolve("damaged")
+        val remover = ServerRemover(servers, passwords, settings, clients, drafts, transfers, previews, damaged)
 
         /** Both servers have the same address, so only the ID tells them apart (`A-14`). */
         suspend fun add(id: String, address: ServerAddress = ServerAddress(Scheme.HTTPS, "nas", 443)): ServerProfile {
@@ -127,6 +128,21 @@ class ServerRemoverTest {
             assertFalse(file.name, "\"a\"" in content || "\"b\"" in content || "nas" in content)
         }
         assertEquals(emptyList<File>(), folder.root.resolve(DraftStore.PATH).listFiles()?.toList())
+    }
+
+    @Test
+    fun `copies of damaged files go with the server`() {
+        folder.root.resolve(PasswordStore.PATH).writeText("{\"a\":\"cut")
+        withStores { scope ->
+            with(Fixture(scope)) {
+                add("a")
+                assertEquals(1, damaged.list()?.size)
+                remover.remove("x")
+                assertEquals("Nothing was deleted", 1, damaged.list()?.size)
+                remover.remove("a")
+                assertFalse(damaged.exists())
+            }
+        }
     }
 
     @Test

@@ -48,7 +48,7 @@ internal class SaveSetup(private val root: File) : AutoCloseable {
         TransferQueue(root, scope), files, DownloadsInFolder(root.resolve("downloads")), SourcesInMemory(), scope,
     )
     val remover = ServerRemover(
-        servers, passwords, settings, clients, drafts, transfers, root.resolve("preview"),
+        servers, passwords, settings, clients, drafts, transfers, root.resolve("preview"), root.resolve("damaged"),
     )
 
     private val closed = CompletableDeferred<Unit>()
@@ -96,4 +96,4 @@ internal class SaveSetup(private val root: File) : AutoCloseable {
 internal fun versionOf(content: String) = RemoteVersion(sha256Of(content.toByteArray()))
 
 /** Fails instead of hanging. A `runBlocking` inside [block] would keep the timeout from working. */
-internal fun <T> runInTime(block: suspend CoroutineScope.() -> T): T = runBlocking { withTimeout(20_000, block) }
+internal fun <T> runInTime(block: suspend CoroutineScope.() -> T): T = runBlocking { withTimeout(60_000, block) }

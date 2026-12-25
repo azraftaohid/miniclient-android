@@ -17,6 +17,7 @@ import me.azraftaohid.miniclient.servers.ServerConnector
 import me.azraftaohid.miniclient.servers.ServerSaver
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.storage.DownloadsFolder
+import me.azraftaohid.miniclient.storage.JsonStore
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.transfers.TransferEngine
 import me.azraftaohid.miniclient.transfers.TransferQueue
@@ -43,7 +44,10 @@ class AppGraph(context: Context) {
     val transfers = TransferEngine(
         TransferQueue(context.noBackupFilesDir), files, DownloadsFolder(context.contentResolver), uploadSources, work,
     )
-    val serverRemover = ServerRemover(servers, passwords, settings, httpClients, drafts, transfers, previewRoot)
+    val serverRemover = ServerRemover(
+        servers, passwords, settings, httpClients, drafts, transfers, previewRoot,
+        damaged = context.noBackupFilesDir.resolve(JsonStore.DAMAGED_FOLDER),
+    )
     val serverSaver = ServerSaver(servers, passwords, serverRemover::forgetClient)
 
     init {

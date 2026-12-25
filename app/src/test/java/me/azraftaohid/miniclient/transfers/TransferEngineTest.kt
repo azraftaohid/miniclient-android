@@ -574,6 +574,22 @@ class TransferEngineTest {
         assertArrayEquals(content, published("0.bin").readBytes())
     }
 
+    /** Android's time limit for the background ends only the service (`A-12`). The recovery job still runs. */
+    @Test
+    fun `what Android has stopped goes on in the recovery job if it can resume`() = test {
+        val content = bytes(300_000)
+        answer = { send(content).slowly() }
+        val id = app.download(path("a.bin"))
+        awaitProgress(id)
+        app.engine.pauseInBackground().join()
+        assertEquals(TransferState.PAUSED, app.queue.find(id)?.state)
+
+        answer = { send(content, it.start).build() }
+        assertFalse(app.engine.recover())
+        assertEquals(TransferState.COMPLETED to null, app.awaitEnd(id).run { state to message })
+        assertNotEquals(0, requests.last().start)
+    }
+
     // Restarting the app
 
     @Test
