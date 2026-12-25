@@ -33,6 +33,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
@@ -91,6 +92,11 @@ class TransferEngine(
 
     /** Whether any transfer is active, so that Android must not stop the app. */
     val hasWork: Flow<Boolean> = items.map { all -> all.any { it.state.isActive } }.distinctUntilChanged()
+
+    /** Whether [recover] can be of use if the app is killed. A question only the user can answer does not count. */
+    val needsRecovery: Flow<Boolean> = items
+        .map { all -> all.any { it.state.isUnfinished && it.state != TransferState.NEEDS_DECISION } }
+        .distinctUntilChanged()
 
     private val running = MutableStateFlow(emptyMap<String, TransferProgress>())
 
@@ -170,11 +176,13 @@ class TransferEngine(
      * they have, and wait for [continueUnfinished].
      *
      * This goes on even if the caller ends, because Android gives a service only a few seconds.
+     *
+     * @param message why they wait
      */
-    fun pauseInBackground(): Job = scope.launch {
+    fun pauseInBackground(message: String = BACKGROUND_MESSAGE): Job = scope.launch {
         exclusively {
             for (item in stop { it.state.isActive }.filter { it.state.isActive }) {
-                queue.update(item.id) { it.copy(state = TransferState.PAUSED, message = BACKGROUND_MESSAGE) }
+                queue.update(item.id) { it.copy(state = TransferState.PAUSED, message = message) }
             }
         }
     }
@@ -199,6 +207,36 @@ class TransferEngine(
 
     /** Starts everything that waits, also what the app was doing when it was closed. */
     suspend fun continueUnfinished() = restartAll(TransferState.PAUSED, TransferState.WAITING_FOR_NETWORK)
+
+    /**
+     * Like [continueUnfinished], but only for what can go on while the app is closed (`A-11`). Android soon stops it
+     * again, so everything large that starts from zero each time would never end. It waits for [continueUnfinished].
+     *
+     * @return whether the user has to be told, because something has begun to wait for that
+     */
+    suspend fun recover(): Boolean {
+        var hasNewWaiting = false
+        exclusively {
+            val waiting = setOf(TransferState.PAUSED, TransferState.WAITING_FOR_NETWORK)
+            for (item in queue.items.first().filter { it.state in waiting }) {
+                if (canGoOnAlone(item)) {
+                    restart(item.id)
+                } else if (item.message != TAP_MESSAGE) {
+                    queue.update(item.id) { it.copy(state = TransferState.PAUSED, message = TAP_MESSAGE) }
+                    hasNewWaiting = true
+                }
+            }
+        }
+        return hasNewWaiting
+    }
+
+    private suspend fun canGoOnAlone(item: TransferItem): Boolean {
+        if (item.kind.archive != null) return false
+        val source = item.upload?.source ?: return true
+        // It has no size if the app was killed before the hash was complete.
+        val size = item.size ?: withContext(Dispatchers.IO) { sources.detailsOf(source).size }
+        return size != null && size <= Limits.UPLOAD_WITHOUT_ASKING
+    }
 
     /** Starts what has given up on the network. Call this when the phone has one again. */
     suspend fun networkAvailable() = restartAll(TransferState.WAITING_FOR_NETWORK)
@@ -359,6 +397,7 @@ class TransferEngine(
     companion object {
         const val PAUSED_MESSAGE = "The app was closed before this was complete."
         const val BACKGROUND_MESSAGE = "Paused in background — open MiniClient to continue"
+        const val TAP_MESSAGE = "Tap notification to restart large transfer"
 
         /** For a file whose app does not tell its name. */
         private const val UNKNOWN_NAME = "upload"

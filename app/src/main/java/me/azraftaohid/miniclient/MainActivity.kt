@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
      */
     private suspend fun keepTransfersRunning(transfers: TransferEngine) {
         transfers.continueUnfinished()
+        TransferNotifications.hideTapNeeded(this)
         combine(transfers.hasWork, TransferService.isRunning) { hasWork, isRunning -> hasWork && !isRunning }
             .distinctUntilChanged()
             .collectLatest { isServiceMissing ->

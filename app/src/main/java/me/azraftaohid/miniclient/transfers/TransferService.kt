@@ -68,6 +68,8 @@ class TransferService : Service() {
             pauseAndStop()
             return START_NOT_STICKY
         }
+        // At once, because reading the queue takes a moment. If there is no work, this is released right after that.
+        holdWakeLock()
         if (intent?.action == ACTION_CANCEL) scope.launch { engine.cancelActive() }
         if (following == null) following = scope.launch { followWork() }
         // Android may not start it again by itself, because the app is then in the background.
@@ -94,10 +96,12 @@ class TransferService : Service() {
     /** The limit makes sure that a mistake in the app cannot keep the phone awake for long. */
     private suspend fun stayAwake() {
         while (true) {
-            wakeLock.acquire(WAKE_LOCK_LIMIT.inWholeMilliseconds)
+            holdWakeLock()
             delay(WAKE_LOCK_LIMIT / 2)
         }
     }
+
+    private fun holdWakeLock() = wakeLock.acquire(WAKE_LOCK_LIMIT.inWholeMilliseconds)
 
     private fun releaseWakeLock() {
         if (wakeLock.isHeld) wakeLock.release()

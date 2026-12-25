@@ -52,12 +52,12 @@ class TransferServiceTest {
         val file = BigFile(500L * BigFile.BLOCK, pause = 30)
         val id = download(file)
         awaitProgress(id)
-        device.waitForService(isRunning = true)
+        device.waitUntil("A wake lock") { device.holdsWakeLock }
 
         device.shell("input keyevent KEYCODE_SLEEP")
         val power = app.getSystemService(PowerManager::class.java)
         device.waitUntil("Screen off") { !power.isInteractive }
-        assertTrue("Holds a wake lock", device.holdsWakeLock)
+        assertTrue("Still holds the wake lock", device.holdsWakeLock)
 
         val item = device.awaitItem(id, seconds = 300) { !it.state.isUnfinished }
         assertFalse("The screen stayed off", power.isInteractive)

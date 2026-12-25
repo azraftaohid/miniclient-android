@@ -591,6 +591,30 @@ class TransferEngineTest {
     }
 
     @Test
+    fun `without the user, only what can resume or is small goes on after a restart`() = test {
+        val content = bytes(300_000)
+        val interrupted = downloadPart(content, 100_000)
+        answer = { send(content).slowly() }
+        val archive = app.download(path("docs"), TransferKind.DOWNLOAD_ZIP)
+        awaitProgress(archive)
+        assertTrue(app.engine.needsRecovery.first())
+
+        restart()
+        val before = requests.size
+        answer = { send(content, it.start).build() }
+        assertTrue("The archive waits for a tap", app.engine.recover())
+        assertEquals(TransferState.COMPLETED to null, app.awaitEnd(interrupted).run { state to message })
+        val waiting = TransferState.PAUSED to TransferEngine.TAP_MESSAGE
+        assertEquals(waiting, app.queue.find(archive)?.run { state to message })
+        assertEquals(100_000, requests.drop(before).single().start)
+        assertFalse("The user is told only once", app.engine.recover())
+        assertTrue(app.engine.needsRecovery.first())
+
+        app.engine.cancel(archive)
+        assertFalse(app.engine.needsRecovery.first())
+    }
+
+    @Test
     fun `a file that was published just before the app was killed is complete`() = test {
         answer = { send(bytes(10)).build() }
         val id = app.download(path("a.bin"))

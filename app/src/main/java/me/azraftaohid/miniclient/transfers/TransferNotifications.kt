@@ -74,6 +74,19 @@ class TransferNotifications(private val context: Context) {
 
     internal fun showProgress(notification: Notification) = manager.notify(PROGRESS_ID, notification)
 
+    /** Says that large transfers wait. Opening the app continues them, so a tap does nothing else. */
+    fun showTapNeeded() = manager.notify(
+        TAP_ID,
+        NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_transfers)
+            .setContentTitle("Transfers were interrupted")
+            .setContentText("Tap to restart large transfers")
+            .setContentIntent(openApp())
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build(),
+    )
+
     /** Does the same as tapping the app's icon. */
     private fun openApp(): PendingIntent? =
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
@@ -82,7 +95,12 @@ class TransferNotifications(private val context: Context) {
 
     companion object {
         internal const val PROGRESS_ID = 1
+        internal const val TAP_ID = 2
         private const val CHANNEL = "transfers"
+
+        /** Call this when the app was opened, because then nothing waits for a tap any more. */
+        fun hideTapNeeded(context: Context) =
+            context.getSystemService(NotificationManager::class.java).cancel(TAP_ID)
 
         /**
          * Asks whether the app may show notifications, unless the user has already said no. Call this when there is

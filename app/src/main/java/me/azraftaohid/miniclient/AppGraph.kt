@@ -20,6 +20,7 @@ import me.azraftaohid.miniclient.storage.DownloadsFolder
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.transfers.TransferEngine
 import me.azraftaohid.miniclient.transfers.TransferQueue
+import me.azraftaohid.miniclient.transfers.TransferRecoveryJob
 import me.azraftaohid.miniclient.transfers.UploadSources
 
 /** Creates the objects that outlive a screen, and passes them to constructors. [MiniClientApp] holds the only one. */
@@ -52,5 +53,7 @@ class AppGraph(context: Context) {
             }
         }
         context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(onNetwork)
+        // From the first moment, because nobody can tell when Android will kill the app.
+        work.launch { transfers.needsRecovery.collect { TransferRecoveryJob.setScheduled(context, it) } }
     }
 }

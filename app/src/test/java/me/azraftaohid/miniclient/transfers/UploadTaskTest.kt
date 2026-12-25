@@ -333,6 +333,29 @@ class UploadTaskTest {
     }
 
     @Test
+    fun `after a restart, uploads up to 25 MiB go on without the user`() = test {
+        val limit = 25L * 1024 * 1024
+        // The app was killed before it knew the hash, or even the size.
+        for ((name, size) in listOf("small" to limit, "large" to limit + 1, "unknown" to null)) {
+            sources.files[name] = SourcesInMemory.Source(name, size) { Zeros(1_000) }
+            val details = UploadDetails(name, ExistingName.ASK)
+            app.queue.add(
+                TransferItem(name, "a", RemotePath.ROOT, TransferKind.UPLOAD, name, TransferState.PAUSED, upload = details),
+            )
+        }
+        assertTrue(app.engine.recover())
+        assertCompletes("small", "small")
+        for (id in listOf("large", "unknown")) {
+            val item = app.queue.find(id)
+            assertEquals(TransferState.PAUSED to TransferEngine.TAP_MESSAGE, item?.run { state to message })
+        }
+        assertEquals(listOf("upload small"), nas.uploads)
+
+        app.engine.continueUnfinished()
+        for (id in listOf("large", "unknown")) assertCompletes(id, id)
+    }
+
+    @Test
     fun `five lost connections end in waiting for the network`() = test {
         nas.instead = { lostAnswer() }
         app.awaitState(upload("a.txt", "new"), TransferState.WAITING_FOR_NETWORK)
