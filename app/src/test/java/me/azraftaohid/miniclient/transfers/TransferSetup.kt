@@ -90,6 +90,12 @@ internal class TransferSetup(
     /** Waits until the transfer is over, and returns how it ended. */
     suspend fun awaitEnd(id: String): TransferItem = awaitItem(id) { !it.state.isUnfinished }
 
+    /** The queue shows a change before it is on the disk. Without this, a restart could still miss the last one. */
+    suspend fun awaitStored() {
+        // Waits until the queue has written.
+        queue.items.first()
+    }
+
     /** Stops all work and breaks all connections at once, as if Android had killed the app. */
     override fun close() {
         stores.cancel()

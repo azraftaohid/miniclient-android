@@ -407,7 +407,8 @@ class SaveQuestionsTest {
         val editor = open(draft().id)
         editor.await { it.question != null }
         onMain { editor.continueReplace() }
-        assertTrue(app.saver.isBusy(draft().id))
+        // The editor writes its text to the draft first.
+        eventually("The save has not begun") { true.takeIf { app.saver.isBusy(draft().id) } }
         val other = recovery()
         Thread.sleep(200)
         assertNull(other.state.value)

@@ -100,6 +100,7 @@ class TransferEngineTest {
         }
 
     private suspend fun restart(time: TimeSource = TimeSource.Monotonic) {
+        app.awaitStored()
         app.close()
         app.awaitClosed()
         app = newApp(time)
