@@ -22,6 +22,7 @@ import mockwebserver3.SocketEffect
 import okio.Buffer
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
+import okio.utf8Size
 
 /** One folder on a server. A test can watch every request, and disturb it before or after the server acts on it. */
 internal abstract class WatchedServer : Dispatcher() {
@@ -233,7 +234,9 @@ internal class FakeMiniserve : WatchedServer() {
             .setHeader("Content-Disposition", "inline; filename=\"x\"")
             .setHeader("Content-Type", "text/plain; charset=utf-8")
             .setHeader("ETag", "\"${name.hashCode()}-${content.hashCode()}\"")
-            .apply { if (hasBody) body(Buffer().writeUtf8(content)) }
+            .apply {
+                if (hasBody) body(Buffer().writeUtf8(content)) else setHeader("Content-Length", content.utf8Size())
+            }
             .build()
     }
 }

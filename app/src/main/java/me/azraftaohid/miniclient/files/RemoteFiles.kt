@@ -164,6 +164,12 @@ class RemoteFiles(
 
     suspend fun announceChange(folder: RemoteRef) = changes.emit(folder)
 
+    /** Call this after `transfers` has uploaded [file], or may have. Views of the file and its folder reload. */
+    suspend fun announceUpload(file: RemoteRef) {
+        fileChanges.emit(file)
+        file.path.parent?.let { announceChange(RemoteRef(file.serverId, it)) }
+    }
+
     /** Forgets what the server could do before. Call this whenever the user connects to it. */
     fun startConnection(serverId: String) {
         sizeSupport.remove(serverId)

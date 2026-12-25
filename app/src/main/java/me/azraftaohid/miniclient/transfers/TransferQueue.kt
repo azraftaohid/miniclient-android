@@ -35,6 +35,7 @@ enum class TransferKind(internal val archive: ArchiveFormat? = null) {
 
     /** The app cannot tell whether the server has finished such an archive (`B-11`). */
     DOWNLOAD_TAR(ArchiveFormat.TAR),
+    UPLOAD,
 }
 
 /** @property isUnfinished whether the transfer goes on by itself, or as soon as what it waits for has happened */
@@ -42,6 +43,9 @@ enum class TransferKind(internal val archive: ArchiveFormat? = null) {
 enum class TransferState(val isUnfinished: Boolean) {
     /** Waits until fewer than three others are running. */
     QUEUED(true),
+
+    /** Reads the file on the phone to calculate its hash, before an upload can begin. */
+    HASHING(true),
     RUNNING(true),
 
     /** Waits a few seconds after the connection has failed. */
@@ -52,22 +56,64 @@ enum class TransferState(val isUnfinished: Boolean) {
 
     /** Was interrupted, and waits until the app is told to continue. */
     PAUSED(true),
+
+    /** The name of an upload exists already, and the user has to choose what happens (`OD-18`). */
+    NEEDS_DECISION(true),
     COMPLETED(false),
     FAILED(false),
     CANCELLED(false),
 }
 
+/** What to do if the folder already has something with the name of an upload (`OD-18`). */
+@Serializable
+enum class ExistingName {
+    ASK,
+
+    /** Chooses the first free name with a number, as miniserve would (`B-25`). */
+    KEEP_BOTH,
+
+    /** Never deletes anything. Not every server allows this. */
+    REPLACE,
+    SKIP,
+}
+
+/**
+ * @property source address of the file on the phone
+ * @property attempt what the app last tried to send. It may or may not have arrived.
+ */
+@Serializable
+data class UploadDetails(val source: String, val ifExists: ExistingName, val attempt: UploadAttempt? = null)
+
+/**
+ * What the app needs to find out whether an upload has arrived.
+ *
+ * @property name under which it was sent
+ * @property isReplacing whether there was a file with this name
+ * @property replacedTag the ETag of that file, or null if the server sent none
+ * @property copies names in the folder that look like renamed copies of [name], but were there before (`B-25`)
+ */
+@Serializable
+data class UploadAttempt(
+    val name: String,
+    val sha256: String,
+    val isReplacing: Boolean,
+    val replacedTag: String?,
+    val copies: List<String>,
+)
+
 /**
  * One transfer as it is stored. It never holds a password or a URL of the server (`INV-1`).
  *
  * @property id the only thing that identifies a transfer (`INV-16`)
- * @property path of the file or folder on the server
- * @property name what the file is called on the phone, unless Android has to change it
- * @property message why the transfer is waiting or has failed
- * @property uri of the file in Android's Downloads folder, as soon as there is one. If the transfer is not completed,
+ * @property path of the file or folder on the server. For an upload, this is the folder that receives the file.
+ * @property name what the file is called on the phone, unless Android has to change it. For an upload, this is its
+ *   name on the server, which can change until it is completed.
+ * @property message why the transfer is waiting or has failed, or what is special about how it was completed
+ * @property uri of a download's file in Android's Downloads folder, as soon as there is one. If the transfer is not completed,
  *   the file can be incomplete or gone.
  * @property etag of the version that the unfinished file belongs to, or null if it cannot be continued
  * @property size of the whole file in bytes, or null if it is not known
+ * @property upload null for downloads
  */
 @Serializable
 data class TransferItem(
@@ -81,6 +127,7 @@ data class TransferItem(
     val uri: String? = null,
     val etag: String? = null,
     val size: Long? = null,
+    val upload: UploadDetails? = null,
 )
 
 /**

@@ -58,13 +58,15 @@ data class TransferProgress(val bytes: Long, val totalBytes: Long?, val bytesPer
  */
 class TransferEngine(
     private val queue: TransferQueue,
-    files: RemoteFiles,
+    private val files: RemoteFiles,
     private val downloads: DownloadsFolder,
+    private val sources: UploadSources,
     private val scope: CoroutineScope,
     private val time: TimeSource = TimeSource.Monotonic,
     private val wait: suspend (Duration) -> Unit = { delay(it) },
 ) {
-    private val task = DownloadTask(files, downloads, queue)
+    private val downloadTask = DownloadTask(files, downloads, queue)
+    private val uploadNames = UploadNames()
     private val slots = Semaphore(SLOTS)
 
     /** Keeps the functions below from overtaking each other. The jobs never wait for it, so it may wait for them. */
@@ -73,7 +75,9 @@ class TransferEngine(
 
     private val restored = scope.launch {
         queue.updateAll {
-            if (it.state.isUnfinished) it.copy(state = TransferState.PAUSED, message = PAUSED_MESSAGE) else it
+            // A question stays one.
+            val wasRunning = it.state.isUnfinished && it.state != TransferState.NEEDS_DECISION
+            if (wasRunning) it.copy(state = TransferState.PAUSED, message = PAUSED_MESSAGE) else it
         }
     }
 
@@ -98,6 +102,7 @@ class TransferEngine(
      * @return the ID of the transfer
      */
     suspend fun download(source: RemoteRef, kind: TransferKind, name: String): String {
+        require(kind != TransferKind.UPLOAD) { "Not a download" }
         val id = UUID.randomUUID().toString()
         val fileName = if (kind.archive != null) "$name.${kind.archive.extension}" else name
         exclusively {
@@ -107,7 +112,42 @@ class TransferEngine(
         return id
     }
 
-    /** Stops an unfinished transfer and deletes its file. Does nothing if it has ended in the meantime. */
+    /**
+     * Adds an upload and starts it as soon as possible.
+     *
+     * @param source address of a file that another app has given to this one
+     * @param folder receives the file
+     * @param name null uses the name that the other app knows
+     * @return the ID of the transfer
+     */
+    suspend fun upload(
+        source: String,
+        folder: RemoteRef,
+        ifExists: ExistingName = ExistingName.ASK,
+        name: String? = null,
+    ): String {
+        val id = UUID.randomUUID().toString()
+        exclusively {
+            val fileName = withContext(Dispatchers.IO) {
+                sources.keepAccess(source)
+                name ?: sources.detailsOf(source).name ?: UNKNOWN_NAME
+            }
+            val details = UploadDetails(source, ifExists)
+            queue.add(TransferItem(id, folder.serverId, folder.path, TransferKind.UPLOAD, fileName, upload = details))
+            start(id)
+        }
+        return id
+    }
+
+    /** Answers the question of a transfer in [TransferState.NEEDS_DECISION]. Does nothing if there is none. */
+    suspend fun decide(id: String, ifExists: ExistingName) = exclusively {
+        if (queue.find(id)?.state == TransferState.NEEDS_DECISION) {
+            queue.update(id) { it.copy(upload = it.upload?.copy(ifExists = ifExists)) }
+            restart(id)
+        }
+    }
+
+    /** Stops an unfinished transfer and deletes the file of a download on the phone. Does nothing if it has ended in the meantime. */
     suspend fun cancel(id: String) = exclusively {
         jobs[id]?.cancelAndJoin()
         val item = queue.find(id)
@@ -120,7 +160,7 @@ class TransferEngine(
     /** Starts a transfer again that has failed, was cancelled or is waiting. It continues where that is possible. */
     suspend fun retry(id: String) = exclusively {
         when (queue.find(id)?.state) {
-            null, TransferState.QUEUED, TransferState.RUNNING, TransferState.COMPLETED -> Unit
+            null, TransferState.QUEUED, TransferState.HASHING, TransferState.RUNNING, TransferState.COMPLETED -> Unit
             else -> restart(id)
         }
     }
@@ -142,8 +182,10 @@ class TransferEngine(
         active.forEach { it.cancel() }
         active.joinAll()
         // Read again, because a job can have created a file until now.
-        queue.items.first().filter { it.id in ids && it.state != TransferState.COMPLETED }.forEach { deleteFile(it) }
+        val items = queue.items.first().filter { it.id in ids }
+        items.filter { it.state != TransferState.COMPLETED }.forEach { deleteFile(it) }
         queue.remove(ids)
+        items.forEach { releaseSource(it) }
     }
 
     private suspend fun exclusively(block: suspend () -> Unit) {
@@ -188,16 +230,25 @@ class TransferEngine(
 
     /** Tries until the transfer has ended or waits for the network. */
     private suspend fun transfer(id: String) {
+        val upload = if (queue.find(id)?.kind == TransferKind.UPLOAD) {
+            UploadTask(id, files, sources, queue, uploadNames)
+        } else {
+            null
+        }
         var failures = 0
         var failuresWithoutProgress = 0
         var furthest = 0L
         while (true) {
             var reached = 0L
-            val error = slots.withPermit { attempt(id) { reached = it } } ?: return
+            val error = slots.withPermit { attempt(id, upload) { reached = it } }
+            if (error == null) {
+                queue.find(id)?.takeIf { it.state == TransferState.COMPLETED }?.let { releaseSource(it) }
+                return
+            }
             if (!error.meansNoConnection) return fail(id, error.message, deletesFile = error.isAboutStorage)
 
             failures++
-            // An archive starts from zero each time, so it has to get further than ever before.
+            // An archive or upload starts from zero each time, so it has to get further than ever before.
             failuresWithoutProgress = if (reached > furthest) 0 else failuresWithoutProgress + 1
             furthest = maxOf(furthest, reached)
             if (failuresWithoutProgress == MOST_FAILURES) {
@@ -210,19 +261,48 @@ class TransferEngine(
         }
     }
 
-    /** Returns why the attempt has failed, or null if the transfer is complete or was removed. */
-    private suspend fun attempt(id: String, onReached: (Long) -> Unit): ServerError? {
+    /**
+     * Returns why the attempt has failed, or null if the transfer has ended, waits for a decision or was removed.
+     *
+     * @param upload null for a download
+     */
+    private suspend fun attempt(id: String, upload: UploadTask?, onReached: (Long) -> Unit): ServerError? {
         queue.update(id) { it.copy(state = TransferState.RUNNING, message = null) } ?: return null
-        val meter = ProgressMeter(time)
+        val display = ProgressDisplay(id)
+        val onMoved: OnReceived = { position, size, count ->
+            onReached(position)
+            display.show(position, size, count)
+        }
         return try {
-            task.run(id) { position, size, count ->
-                onReached(position)
-                meter.add(position, size, count)?.let { now -> running.update { it + (id to now) } }
-            }
+            // Calculating a hash gets no closer to the server.
+            if (upload != null) upload.run(onHashed = display::show, onSent = onMoved) else downloadTask.run(id, onMoved)
             null
         } catch (e: ServerException) {
             e.error
         } finally {
+            display.close()
+        }
+    }
+
+    /** Publishes the [progress] of one attempt. */
+    private inner class ProgressDisplay(private val id: String) {
+        private var meter = ProgressMeter(time)
+        private var last = 0L
+        private var isClosed = false
+
+        @Synchronized
+        fun show(position: Long, size: Long?, count: Int) {
+            // After a cancellation, OkHttp's thread can still report a last piece.
+            if (isClosed) return
+            // An upload begins again at zero after its hash was calculated.
+            if (position <= last) meter = ProgressMeter(time)
+            last = position
+            meter.add(position, size, count)?.let { now -> running.update { it + (id to now) } }
+        }
+
+        @Synchronized
+        fun close() {
+            isClosed = true
             running.update { it - id }
         }
     }
@@ -235,6 +315,15 @@ class TransferEngine(
         queue.update(id) { it.copy(state = TransferState.FAILED, message = message) }
     }
 
+    /** Another upload can still need the same file. */
+    private suspend fun releaseSource(item: TransferItem) {
+        val source = item.upload?.source ?: return
+        val isNeeded = queue.items.first()
+            .any { it.id != item.id && it.upload?.source == source && it.state != TransferState.COMPLETED }
+        if (!isNeeded) withContext(Dispatchers.IO) { sources.releaseAccess(source) }
+    }
+
+    /** Only downloads have one. The file of an upload belongs to the user. */
     private suspend fun deleteFile(item: TransferItem) {
         val uri = item.uri ?: return
         withContext(Dispatchers.IO) { downloads.deleteUnfinished(uri) }
@@ -242,6 +331,9 @@ class TransferEngine(
 
     companion object {
         const val PAUSED_MESSAGE = "The app was closed before this was complete."
+
+        /** For a file whose app does not tell its name. */
+        private const val UNKNOWN_NAME = "upload"
 
         private const val SLOTS = 3
         private const val MOST_FAILURES = 5

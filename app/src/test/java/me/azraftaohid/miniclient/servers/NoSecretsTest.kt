@@ -18,10 +18,13 @@ import me.azraftaohid.miniclient.storage.StartupBehavior
 import me.azraftaohid.miniclient.storage.allFiles
 import me.azraftaohid.miniclient.storage.newKey
 import me.azraftaohid.miniclient.storage.withStores
+import me.azraftaohid.miniclient.transfers.ExistingName
 import me.azraftaohid.miniclient.transfers.TransferItem
 import me.azraftaohid.miniclient.transfers.TransferKind
 import me.azraftaohid.miniclient.transfers.TransferQueue
 import me.azraftaohid.miniclient.transfers.TransferState
+import me.azraftaohid.miniclient.transfers.UploadAttempt
+import me.azraftaohid.miniclient.transfers.UploadDetails
 import me.azraftaohid.miniclient.ui.BrowseRoute
 import me.azraftaohid.miniclient.ui.EditorRoute
 import me.azraftaohid.miniclient.ui.ServersRoute
@@ -116,6 +119,10 @@ class NoSecretsTest {
                     "t", id, file, TransferKind.DOWNLOAD_FILE, "a.txt", TransferState.FAILED,
                     message = ServerError.RedirectsElsewhere(attempt.address.url).message,
                     uri = "content://media/external/downloads/1", etag = "\"1\"", size = 1,
+                    upload = UploadDetails(
+                        "content://media/external/images/1", ExistingName.ASK,
+                        UploadAttempt("a.txt", "00", isReplacing = true, replacedTag = "\"1\"", copies = listOf("a-1.txt")),
+                    ),
                 ),
             )
         }

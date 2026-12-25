@@ -25,6 +25,7 @@ import me.azraftaohid.miniclient.storage.SecretBox
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.newKey
 import me.azraftaohid.miniclient.transfers.DownloadsInFolder
+import me.azraftaohid.miniclient.transfers.SourcesInMemory
 import me.azraftaohid.miniclient.transfers.TransferEngine
 import me.azraftaohid.miniclient.transfers.TransferQueue
 
@@ -43,8 +44,9 @@ internal class SaveSetup(private val root: File) : AutoCloseable {
     /** If a test changes this to 0 during a request, the saver hears the answer an hour after it has asked. */
     @Volatile var hoursUntilNow = 0
     val saver = DocumentSaver(drafts, files, scope) { System.currentTimeMillis() - hoursUntilNow * 3_600_000L }
-    private val transfers =
-        TransferEngine(TransferQueue(root, scope), files, DownloadsInFolder(root.resolve("downloads")), scope)
+    private val transfers = TransferEngine(
+        TransferQueue(root, scope), files, DownloadsInFolder(root.resolve("downloads")), SourcesInMemory(), scope,
+    )
     val remover = ServerRemover(
         servers, passwords, settings, clients, drafts, transfers, root.resolve("preview"),
     )

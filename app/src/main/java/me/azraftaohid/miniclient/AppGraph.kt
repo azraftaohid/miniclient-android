@@ -20,6 +20,7 @@ import me.azraftaohid.miniclient.storage.DownloadsFolder
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.transfers.TransferEngine
 import me.azraftaohid.miniclient.transfers.TransferQueue
+import me.azraftaohid.miniclient.transfers.UploadSources
 
 /** Creates the objects that outlive a screen, and passes them to constructors. [MiniClientApp] holds the only one. */
 class AppGraph(context: Context) {
@@ -37,7 +38,8 @@ class AppGraph(context: Context) {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val documentSaver = DocumentSaver(drafts, files, work)
     val transfers = TransferEngine(
-        TransferQueue(context.noBackupFilesDir), files, DownloadsFolder(context.contentResolver), work,
+        TransferQueue(context.noBackupFilesDir), files, DownloadsFolder(context.contentResolver),
+        UploadSources(context.contentResolver), work,
     )
     val serverRemover = ServerRemover(servers, passwords, settings, httpClients, drafts, transfers, previewRoot)
     val serverSaver = ServerSaver(servers, passwords, serverRemover::forgetClient)

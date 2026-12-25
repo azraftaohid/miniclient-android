@@ -29,6 +29,7 @@ import me.azraftaohid.miniclient.storage.allFiles
 import me.azraftaohid.miniclient.storage.newKey
 import me.azraftaohid.miniclient.storage.withStores
 import me.azraftaohid.miniclient.transfers.DownloadsInFolder
+import me.azraftaohid.miniclient.transfers.SourcesInMemory
 import me.azraftaohid.miniclient.transfers.TransferEngine
 import me.azraftaohid.miniclient.transfers.TransferKind
 import me.azraftaohid.miniclient.transfers.TransferQueue
@@ -66,7 +67,8 @@ class ServerRemoverTest {
         val drafts = DraftStore(folder.root)
         val downloads = DownloadsInFolder(folder.root.resolve("Download"))
         val transfers = TransferEngine(
-            TransferQueue(folder.root, scope), RemoteFiles(servers, passwords, clients), downloads, scope,
+            TransferQueue(folder.root, scope), RemoteFiles(servers, passwords, clients), downloads, SourcesInMemory(),
+            scope,
         )
         val previews = folder.root.resolve("preview")
         val remover = ServerRemover(servers, passwords, settings, clients, drafts, transfers, previews)

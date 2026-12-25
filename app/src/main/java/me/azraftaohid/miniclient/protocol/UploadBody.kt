@@ -31,13 +31,21 @@ class UploadFile private constructor(
     val sha256: String,
     internal val open: () -> InputStream,
 ) {
+    /** The same file under another name. */
+    fun named(name: String): UploadFile = UploadFile(checkedName(name), size, sha256, open)
+
     companion object {
         /**
          * Reads the whole file once to calculate its hash, which the server needs before the content.
          *
+         * @param onProgress receives the number of bytes read so far, on a background thread
          * @throws ServerException if the file cannot be read, or its name cannot be sent
          */
-        suspend fun prepare(name: String, open: () -> InputStream): UploadFile = withContext(Dispatchers.IO) {
+        suspend fun prepare(
+            name: String,
+            onProgress: (Long) -> Unit = {},
+            open: () -> InputStream,
+        ): UploadFile = withContext(Dispatchers.IO) {
             val digest = MessageDigest.getInstance("SHA-256")
             var size = 0L
             readLocal(open).use { input ->
@@ -48,6 +56,7 @@ class UploadFile private constructor(
                     if (count < 0) break
                     digest.update(buffer, 0, count)
                     size += count
+                    onProgress(size)
                 }
             }
             UploadFile(checkedName(name), size, digest.digest().toHex(), open)

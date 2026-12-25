@@ -34,6 +34,7 @@ internal val HttpClients.activeConnections: Int
  */
 internal class TransferSetup(
     root: File,
+    val sources: SourcesInMemory = SourcesInMemory(),
     key: SecretKey = newKey(),
     time: TimeSource = TimeSource.Monotonic,
     wait: suspend (Duration) -> Unit = { delay(it) },
@@ -48,7 +49,7 @@ internal class TransferSetup(
     val files = RemoteFiles(servers, passwords, clients)
     val queue = TransferQueue(root, stores)
     val downloads = DownloadsInFolder(root.resolve("Download"))
-    val engine = TransferEngine(queue, files, downloads, work, time, wait)
+    val engine = TransferEngine(queue, files, downloads, sources, work, time, wait)
 
     private val closed = CompletableDeferred<Unit>()
 
@@ -69,6 +70,14 @@ internal class TransferSetup(
         name: String = requireNotNull(path.name),
         serverId: String = "a",
     ): String = engine.download(RemoteRef(serverId, path), kind, name)
+
+    /** Starts the upload of a new file on the phone, and returns its ID. */
+    suspend fun upload(
+        name: String,
+        content: ByteArray,
+        ifExists: ExistingName = ExistingName.ASK,
+        folder: RemotePath = RemotePath.ROOT,
+    ): String = engine.upload(sources.add(name, content), RemoteRef("a", folder), ifExists)
 
     /** Fails if the item does not meet [condition] within ten seconds. */
     suspend fun awaitItem(id: String, condition: (TransferItem) -> Boolean): TransferItem =

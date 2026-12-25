@@ -139,6 +139,18 @@ sealed interface ServerError {
         override val message get() = "\"$name\" already exists in this folder."
     }
 
+    /** The server runs with `--on-duplicate-files error`. The app never deletes a file to upload another one. */
+    data class ReplaceRefused(val name: String) : ServerError {
+        override val message
+            get() = "The server does not allow replacing files, so \"$name\" was not changed. Upload it under another name instead."
+    }
+
+    /** Only ordinary files are replaced by an upload (`B-17`). */
+    data class NotReplaceable(val name: String) : ServerError {
+        override val message
+            get() = "\"$name\" is a folder or a link, so it was not replaced. Upload the file under another name instead."
+    }
+
     /** miniserve would refuse the name, or store it as a different one. */
     data class InvalidName(val name: String) : ServerError {
         override val message get() = "The name \"$name\" cannot be used on this server."

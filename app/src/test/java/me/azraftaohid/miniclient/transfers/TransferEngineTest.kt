@@ -93,7 +93,7 @@ class TransferEngineTest {
     }
 
     private fun newApp(time: TimeSource = TimeSource.Monotonic) =
-        TransferSetup(folder.root, key, time) { duration: Duration ->
+        TransferSetup(folder.root, key = key, time = time) { duration: Duration ->
             waits += duration.inWholeSeconds
             wait()
         }

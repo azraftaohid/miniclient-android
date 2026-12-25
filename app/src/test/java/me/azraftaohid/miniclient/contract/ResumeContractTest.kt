@@ -39,7 +39,7 @@ class ResumeContractTest(private val version: MiniserveVersion) {
         app?.close()
     }
 
-    private fun newApp() = TransferSetup(appFolder, key).also { app = it }
+    private fun newApp() = TransferSetup(appFolder, key = key).also { app = it }
 
     private suspend fun TransferSetup.restart(): TransferSetup {
         close()

@@ -15,10 +15,10 @@ import me.azraftaohid.miniclient.storage.DownloadsFolder
 import me.azraftaohid.miniclient.storage.UnfinishedDownload
 
 /**
- * Learns that more bytes have arrived.
+ * Learns that more bytes have been transferred.
  *
- * `position` is where in the whole file they end, `size` that of the whole file, or null if the server did not say, and
- * `count` how many they are.
+ * `position` is where in the whole file they end, `size` that of the whole file, or null if nobody knows, and `count`
+ * how many they are.
  */
 internal typealias OnReceived = (position: Long, size: Long?, count: Int) -> Unit
 

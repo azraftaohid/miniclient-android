@@ -39,6 +39,7 @@ import me.azraftaohid.miniclient.transfers.TransferItem
 import me.azraftaohid.miniclient.transfers.TransferKind
 import me.azraftaohid.miniclient.transfers.TransferQueue
 import me.azraftaohid.miniclient.transfers.TransferState
+import me.azraftaohid.miniclient.transfers.UploadSources
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -293,7 +294,7 @@ class DownloadsFolderTest {
         private val key = SecretKeySpec(ByteArray(32), "AES")
         val servers = ServerStore(folder, folder, stores)
         private val files = RemoteFiles(servers, PasswordStore(folder, SecretBox { key }, stores), HttpClients())
-        val engine = TransferEngine(TransferQueue(folder, stores), files, downloads, work)
+        val engine = TransferEngine(TransferQueue(folder, stores), files, downloads, UploadSources(resolver), work)
 
         /** Waits for [event], and fails with the state of the transfers if it does not come. */
         suspend fun <T> await(event: suspend () -> T): T = withTimeoutOrNull(20_000) { event() }
