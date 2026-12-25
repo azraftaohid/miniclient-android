@@ -293,6 +293,8 @@ The app is one Gradle module, written in Kotlin with Jetpack Compose. Each scree
 
 `ArchitectureTest` checks which packages may use each other. The design and its reasons are in [docs/TARGET_BLUEPRINT.md](docs/TARGET_BLUEPRINT.md), and the working rules in [AGENTS.md](AGENTS.md).
 
-## Licenses
+## License
+
+MiniClient is available under the [MIT License](LICENSE).
 
 The app lists its open source components and their licenses under Settings > About > Open source licenses.

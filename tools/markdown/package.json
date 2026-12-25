@@ -1,7 +1,7 @@
 {
   "name": "miniclient-markdown",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "highlight.js": "11.13.0",
