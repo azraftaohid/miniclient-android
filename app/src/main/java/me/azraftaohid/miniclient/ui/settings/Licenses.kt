@@ -8,6 +8,8 @@ internal enum class License(val label: String, val file: String) {
     BOOST("Boost Software License 1.0", "bsl-1.0.txt"),
     /** With the copyright line, as in the library itself. */
     JSOUP("MIT License", "jsoup.txt"),
+    /** With the copyright line, as in the miniserve repository. */
+    MINISERVE("MIT License", "miniserve.txt"),
     MOZILLA("Mozilla Public License 2.0", "mpl-2.0.txt"),
     OPEN_FONT("SIL Open Font License 1.1", "ofl-1.1.txt"),
     /** With the copyright line, as in the Kotlin repository. */
@@ -88,6 +90,10 @@ internal val LIBRARIES = listOf(
         modules = listOf("org.jetbrains.kotlinx:kotlinx-serialization-"),
     ),
     Component(
+        "miniserve", License.MINISERVE, "Copyright (c) 2018 Sven-Hendrik Haase",
+        note = "The dark colors, and the styles of Markdown documents, are based on its web pages.",
+    ),
+    Component(
         "OkHttp", License.APACHE, "Copyright 2019 Square, Inc.",
         version = "5.5.1",
         note = "Contains code by Block, Inc., Twitter, Inc. and The Android Open Source Project.",
@@ -158,7 +164,7 @@ internal fun readLicenses(open: (path: String) -> InputStream): List<LicenseSect
         LicenseEntry(it.name, it.version, it.copyright, it.note, it.license.label, texts.getValue(it.license))
     }
     return listOf(
-        LicenseSection("Libraries", entriesOf(LIBRARIES)),
+        LicenseSection("Libraries and other code", entriesOf(LIBRARIES)),
         LicenseSection("Scripts for Markdown documents", splitScripts(read("markdown/LICENSES.txt"))),
         LicenseSection("Fonts", entriesOf(FONTS)),
     )

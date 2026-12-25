@@ -80,7 +80,7 @@ class LicenseListTest {
 
     @Test
     fun `copyright lines match the license files that have one`() {
-        for (license in listOf(License.JSOUP, License.THREETEN)) {
+        for (license in listOf(License.JSOUP, License.MINISERVE, License.THREETEN)) {
             val copyright = requireNotNull(LIBRARIES.single { it.license == license }.copyright)
             assertTrue(copyright, copyright in assets.resolve("licenses/${license.file}").readText().lines())
         }
