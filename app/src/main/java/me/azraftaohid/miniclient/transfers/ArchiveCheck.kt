@@ -6,7 +6,7 @@ import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
-import me.azraftaohid.miniclient.protocol.ArchiveFormat
+import me.azraftaohid.miniclient.core.ArchiveFormat
 
 /**
  * Looks at an archive while it arrives, to find out whether it is complete. miniserve ends an archive that it could not

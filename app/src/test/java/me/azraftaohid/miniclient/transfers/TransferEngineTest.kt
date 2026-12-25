@@ -490,6 +490,28 @@ class TransferEngineTest {
         assertFalse(app.engine.hasWork.first())
     }
 
+    @Test
+    fun `clearing forgets what has ended, and keeps only completed files`() = test {
+        val content = bytes(300_000)
+        answer = { send(content).build() }
+        val completed = app.download(path("completed.bin")).also { app.awaitEnd(it) }
+        // Its first part stays on the phone, so that Retry can continue.
+        answer = { if (it.start == 0) send(content, count = 100_000).build() else MockResponse(code = 404) }
+        val failed = app.download(path("failed.bin")).also { app.awaitState(it, TransferState.FAILED) }
+        assertEquals("failed.bin", app.downloads.unfinished.single().name)
+        val waiting = waitForNetwork("waiting.bin")
+        assertEquals(app.queue.find(completed)?.uri, app.engine.downloadedFile(completed))
+        assertNull(app.engine.downloadedFile(failed))
+
+        app.engine.clearEnded()
+        assertEquals(listOf(waiting), app.engine.items.first().map { it.id })
+        assertEquals(listOf("completed.bin"), app.downloads.published.map { it.name })
+        assertEquals(emptyList<File>(), app.downloads.unfinished)
+
+        app.engine.cancelUnfinished()
+        assertEquals(TransferState.CANCELLED, app.queue.find(waiting)?.state)
+    }
+
     // Working in the background
 
     /** Returns the ID of a download that has given up on the network. */

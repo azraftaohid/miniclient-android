@@ -190,6 +190,7 @@ class EditorRestoreTest {
     @Test
     fun aRenamedNewFileSurvivesRotation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("folder_actions")
             click("new_file")
             waitFor("editor_text")
             node("editor_name").performTextReplacement("renamed.md")
@@ -206,6 +207,7 @@ class EditorRestoreTest {
     @Test
     fun aNewFileThatWasSavedOnceSurvivesRotation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("folder_actions")
             click("new_file")
             waitFor("editor_text")
             node("editor_text").performTextInput("one")

@@ -44,7 +44,7 @@ internal class SaveSetup(private val root: File) : AutoCloseable {
     /** If a test changes this to 0 during a request, the saver hears the answer an hour after it has asked. */
     @Volatile var hoursUntilNow = 0
     val saver = DocumentSaver(drafts, files, scope) { System.currentTimeMillis() - hoursUntilNow * 3_600_000L }
-    private val transfers = TransferEngine(
+    val transfers = TransferEngine(
         TransferQueue(root, scope), files, DownloadsInFolder(root.resolve("downloads")), SourcesInMemory(), scope,
     )
     val remover = ServerRemover(

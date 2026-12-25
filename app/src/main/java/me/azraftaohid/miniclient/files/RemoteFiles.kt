@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import me.azraftaohid.miniclient.core.ArchiveFormat
 import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
@@ -45,6 +46,8 @@ sealed interface RemotePage {
     /**
      * @property path the folder's location below the server's root
      * @property entries in the order that was asked for
+     * @property archiveFormats in which the folder can be downloaded
+     * @property acceptedUploads MIME types, or extensions such as `.md`. Empty if the server accepts everything.
      * @property readmeName the README that belongs under the list, or null. It is an ordinary file (`B-23`).
      * @property sizeApiPath for [RemoteFiles.resolveFolderSizes]. It is there even if the server has no sizes (`B-15`).
      */
@@ -54,7 +57,8 @@ sealed interface RemotePage {
         val canUpload: Boolean,
         val canCreateFolder: Boolean,
         val canDelete: Boolean,
-        val hasArchives: Boolean,
+        val archiveFormats: Set<ArchiveFormat>,
+        val acceptedUploads: List<String>,
         val readmeName: String?,
         val sizeApiPath: String?,
     ) : RemotePage
@@ -530,7 +534,8 @@ private fun Listing.toFolder() = RemotePage.Folder(
     canUpload = canUpload,
     canCreateFolder = canCreateFolder,
     canDelete = canDelete,
-    hasArchives = archiveFormats.isNotEmpty(),
+    archiveFormats = archiveFormats,
+    acceptedUploads = acceptedUploads,
     readmeName = readmeName?.takeIf(RemotePath::isValidName),
     sizeApiPath = sizeApiPath,
 )

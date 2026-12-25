@@ -19,13 +19,9 @@ import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.ui.common.rememberBrowser
 
-/**
- * Explains why there is no list of files (`OD-14`).
- *
- * @param onDownload null until the app can download files (S-21)
- */
+/** Explains why there is no list of files (`OD-14`). */
 @Composable
-internal fun WebsiteCard(website: RemotePage.Website, onDownload: (() -> Unit)?) {
+internal fun WebsiteCard(website: RemotePage.Website, onDownload: () -> Unit) {
     val openInBrowser = rememberBrowser()
     ModeCard("Website", "website_card") {
         Text(
@@ -35,18 +31,14 @@ internal fun WebsiteCard(website: RemotePage.Website, onDownload: (() -> Unit)?)
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { openInBrowser(website.url) }) { Text("Open in browser") }
-            OutlinedButton(onClick = { onDownload?.invoke() }, enabled = onDownload != null) { Text("Download page") }
+            OutlinedButton(onDownload, Modifier.testTag("download_page")) { Text("Download page") }
         }
     }
 }
 
-/**
- * The server shares only this file, or its address leads to it (`PROT-04`).
- *
- * @param onDownload null until the app can download files (S-21)
- */
+/** The server shares only this file, or its address leads to it (`PROT-04`). */
 @Composable
-internal fun SingleFileCard(file: RemotePage.SingleFile, onPreview: () -> Unit, onDownload: (() -> Unit)?) {
+internal fun SingleFileCard(file: RemotePage.SingleFile, onPreview: () -> Unit, onDownload: () -> Unit) {
     ModeCard("Single file", "single_file_card") {
         Text(file.name, style = MaterialTheme.typography.titleSmall)
         Text(
@@ -62,7 +54,7 @@ internal fun SingleFileCard(file: RemotePage.SingleFile, onPreview: () -> Unit, 
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onPreview, Modifier.testTag("single_file_preview")) { Text("Preview") }
-            OutlinedButton(onClick = { onDownload?.invoke() }, enabled = onDownload != null) { Text("Download") }
+            OutlinedButton(onDownload, Modifier.testTag("single_file_download")) { Text("Download") }
         }
     }
 }

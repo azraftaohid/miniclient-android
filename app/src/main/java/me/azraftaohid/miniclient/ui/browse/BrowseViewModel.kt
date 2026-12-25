@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import me.azraftaohid.miniclient.core.ArchiveFormat
 import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
@@ -34,6 +35,9 @@ import me.azraftaohid.miniclient.servers.ServerSaver
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.servers.VerifiedServer
 import me.azraftaohid.miniclient.storage.SettingsStore
+import me.azraftaohid.miniclient.transfers.TransferEngine
+import me.azraftaohid.miniclient.transfers.TransferKind
+import me.azraftaohid.miniclient.transfers.UploadSources
 import me.azraftaohid.miniclient.ui.editor.EditorLauncher
 import me.azraftaohid.miniclient.ui.markdown.MarkdownSource
 
@@ -124,8 +128,11 @@ class BrowseViewModel(
     private val connector: ServerConnector,
     private val saver: ServerSaver,
     drafts: DraftStore,
+    private val transfers: TransferEngine,
+    sources: UploadSources,
 ) : ViewModel() {
     internal val editor = EditorLauncher(drafts, viewModelScope)
+    internal val uploads = UploadLauncher(transfers, sources, viewModelScope)
 
     private val current = MutableStateFlow(BrowseState(isClosed = serverId == null, path = folder))
     val state: StateFlow<BrowseState> = current.asStateFlow()
@@ -404,6 +411,46 @@ class BrowseViewModel(
     fun edit(entry: RemoteEntry) {
         val folder = current.value.page as? RemotePage.Folder ?: return
         editor.edit(RemoteRef(serverId ?: return, folder.path.child(entry.name)), entry.isSymlink)
+    }
+
+    // Transfers
+
+    fun download(entry: RemoteEntry) {
+        val folder = current.value.page as? RemotePage.Folder ?: return
+        download(TransferKind.DOWNLOAD_FILE, folder.path.child(entry.name), entry.name)
+    }
+
+    /** Downloads this folder with everything in it. */
+    fun downloadArchive(format: ArchiveFormat) {
+        val folder = current.value.page as? RemotePage.Folder ?: return
+        download(TransferKind.of(format), folder.path, nameFor(folder.path))
+    }
+
+    /** Downloads the file or the web page that is here instead of a folder. */
+    fun downloadPage() {
+        // The root stands for the saved address, if that leads to something else than a folder.
+        val path = current.value.path ?: RemotePath.ROOT
+        when (val page = current.value.page) {
+            is RemotePage.SingleFile -> download(TransferKind.DOWNLOAD_FILE, path, page.name)
+            is RemotePage.Website -> download(TransferKind.DOWNLOAD_PAGE, path, nameFor(path) + ".html")
+            else -> Unit
+        }
+    }
+
+    private fun download(kind: TransferKind, path: RemotePath, name: String) {
+        val id = serverId ?: return
+        viewModelScope.launch { transfers.download(RemoteRef(id, path), kind, name) }
+    }
+
+    /** What to call a folder on the phone. The root has no name, and the server's can contain anything. */
+    private fun nameFor(folder: RemotePath): String =
+        folder.name ?: current.value.server?.name.orEmpty().replace(Regex("""[/\\\p{Cntrl}]"""), "_").ifBlank { "Server" }
+
+    /** @param files addresses of files that the user has just chosen */
+    fun upload(files: List<String>) {
+        val folder = current.value.page as? RemotePage.Folder ?: return
+        val names = folder.entries.mapTo(mutableSetOf()) { it.name }
+        if (files.isNotEmpty()) uploads.start(files, RemoteRef(serverId ?: return, folder.path), names)
     }
 
     // Sorting and filtering

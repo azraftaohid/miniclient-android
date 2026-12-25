@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
@@ -51,6 +52,7 @@ import me.azraftaohid.miniclient.files.RemoteEntry
 /**
  * @param size null if it is not known
  * @param onEdit null if this is not a text file, or the server does not accept uploads here
+ * @param onDownload null for folders. An open folder can be downloaded as an archive.
  * @param onDelete null if the server does not allow it
  */
 @Composable
@@ -60,6 +62,7 @@ internal fun EntryRow(
     onClick: () -> Unit,
     onCopyLink: () -> Unit,
     onEdit: (() -> Unit)?,
+    onDownload: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -88,13 +91,19 @@ internal fun EntryRow(
                     )
                 }
             }
-            EntryMenu(entry.name, onCopyLink, onEdit, onDelete)
+            EntryMenu(entry.name, onCopyLink, onEdit, onDownload, onDelete)
         }
     }
 }
 
 @Composable
-private fun EntryMenu(name: String, onCopyLink: () -> Unit, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?) {
+private fun EntryMenu(
+    name: String,
+    onCopyLink: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onDownload: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
     var isOpen by remember { mutableStateOf(false) }
     Box {
         IconButton({ isOpen = true }, Modifier.testTag("menu_$name")) {
@@ -110,6 +119,17 @@ private fun EntryMenu(name: String, onCopyLink: () -> Unit, onEdit: (() -> Unit)
                         onEdit()
                     },
                     modifier = Modifier.testTag("edit_$name"),
+                )
+            }
+            if (onDownload != null) {
+                DropdownMenuItem(
+                    text = { Text("Download") },
+                    leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                    onClick = {
+                        isOpen = false
+                        onDownload()
+                    },
+                    modifier = Modifier.testTag("download_$name"),
                 )
             }
             DropdownMenuItem(

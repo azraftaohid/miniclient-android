@@ -12,6 +12,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import me.azraftaohid.miniclient.core.ArchiveFormat
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException

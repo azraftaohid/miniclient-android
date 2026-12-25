@@ -13,10 +13,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import me.azraftaohid.miniclient.core.ArchiveFormat
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
-import me.azraftaohid.miniclient.protocol.ArchiveFormat
 import me.azraftaohid.miniclient.storage.JsonStore
 
 /**
@@ -35,7 +35,11 @@ enum class TransferKind(internal val archive: ArchiveFormat? = null) {
 
     /** The app cannot tell whether the server has finished such an archive (`B-11`). */
     DOWNLOAD_TAR(ArchiveFormat.TAR),
-    UPLOAD,
+    UPLOAD;
+
+    companion object {
+        fun of(format: ArchiveFormat): TransferKind = entries.first { it.archive == format }
+    }
 }
 
 /** @property isUnfinished whether the transfer goes on by itself, or as soon as what it waits for has happened */

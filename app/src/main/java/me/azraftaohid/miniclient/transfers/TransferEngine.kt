@@ -164,6 +164,9 @@ class TransferEngine(
     /** Like [cancel], for all transfers that are active. Those that wait for something stay. */
     suspend fun cancelActive() = cancelAll { it.state.isActive }
 
+    /** Like [cancel], for all transfers that have not ended. */
+    suspend fun cancelUnfinished() = cancelAll { it.state.isUnfinished }
+
     private suspend fun cancelAll(isMeant: (TransferItem) -> Boolean) = exclusively {
         for (item in stop(isMeant).filter { it.state.isUnfinished }) {
             queue.update(item.id) { it.copy(state = TransferState.CANCELLED, message = null) }
@@ -201,7 +204,14 @@ class TransferEngine(
     suspend fun retry(id: String) = exclusively {
         when (queue.find(id)?.state) {
             null, TransferState.QUEUED, TransferState.HASHING, TransferState.RUNNING, TransferState.COMPLETED -> Unit
-            else -> restart(id)
+            else -> {
+                // Otherwise it would only be skipped again.
+                queue.update(id) { item ->
+                    val upload = item.upload?.takeIf { it.ifExists == ExistingName.SKIP } ?: return@update item
+                    item.copy(upload = upload.copy(ifExists = ExistingName.ASK))
+                }
+                restart(id)
+            }
         }
     }
 
@@ -241,13 +251,24 @@ class TransferEngine(
     /** Starts what has given up on the network. Call this when the phone has one again. */
     suspend fun networkAvailable() = restartAll(TransferState.WAITING_FOR_NETWORK)
 
+    /** The address of a downloaded file in Android's Downloads, or null if it is not there, or not any more. */
+    suspend fun downloadedFile(id: String): String? {
+        val uri = queue.find(id)?.takeIf { it.state == TransferState.COMPLETED }?.uri ?: return null
+        return withContext(Dispatchers.IO) { uri.takeIf(downloads::isPublished) }
+    }
+
     /** How many transfers of this server are running or waiting. */
     suspend fun countUnfinished(serverId: String): Int =
         items.first().count { it.serverId == serverId && it.state.isUnfinished }
 
     /** Stops and forgets all transfers of a server (`INV-8`). Only completed files stay on the phone. */
-    suspend fun deleteForServer(serverId: String) = exclusively {
-        val items = stop { it.serverId == serverId }
+    suspend fun deleteForServer(serverId: String) = forget { it.serverId == serverId }
+
+    /** Forgets all transfers that have ended. Only completed files stay on the phone. */
+    suspend fun clearEnded() = forget { !it.state.isUnfinished }
+
+    private suspend fun forget(isMeant: (TransferItem) -> Boolean) = exclusively {
+        val items = stop(isMeant)
         items.filter { it.state != TransferState.COMPLETED }.forEach { deleteFile(it) }
         queue.remove(items.map { it.id }.toSet())
         items.forEach { releaseSource(it) }

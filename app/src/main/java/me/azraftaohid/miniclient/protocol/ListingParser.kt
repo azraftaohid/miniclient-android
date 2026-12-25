@@ -1,5 +1,6 @@
 package me.azraftaohid.miniclient.protocol
 
+import me.azraftaohid.miniclient.core.ArchiveFormat
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.percentDecodeOrNull
 import okhttp3.HttpUrl
@@ -52,12 +53,6 @@ data class ListingEntry(
     val symlinkTarget: String?,
     val canDelete: Boolean,
 )
-
-enum class ArchiveFormat(val queryValue: String, val extension: String) {
-    ZIP("zip", "zip"),
-    TAR_GZ("tar_gz", "tar.gz"),
-    TAR("tar", "tar"),
-}
 
 /** What an HTML page from a server turned out to be (Blueprint section 5.3). */
 internal sealed interface HtmlPage {

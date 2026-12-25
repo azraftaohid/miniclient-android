@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -34,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -48,6 +52,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import me.azraftaohid.miniclient.AppGraph
 import me.azraftaohid.miniclient.core.RemotePath
@@ -65,6 +70,7 @@ import me.azraftaohid.miniclient.ui.settings.SettingsScreen
 import me.azraftaohid.miniclient.ui.settings.SettingsViewModel
 import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 import me.azraftaohid.miniclient.ui.transfers.TransfersScreen
+import me.azraftaohid.miniclient.ui.transfers.TransfersViewModel
 import me.azraftaohid.miniclient.ui.viewer.ViewerNavigation
 import me.azraftaohid.miniclient.ui.viewer.ViewerScreen
 import me.azraftaohid.miniclient.ui.viewer.ViewerViewModel
@@ -147,6 +153,8 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
         Unit
     }
 
+    val unfinished by remember(graph) { graph.transfers.items.map { all -> all.count { it.state.isUnfinished } } }
+        .collectAsStateWithLifecycle(initialValue = 0)
     InterruptedSaves(graph, entry) { draftId ->
         if (selected != Tab.BROWSE) navController.open(Tab.BROWSE)
         navController.openEditor(draftId)
@@ -156,10 +164,10 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
         Scaffold(
             // The keyboard only covers the content, not the bar.
             contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
-            bottomBar = { if (!useRail) TabBar(selected, select) },
+            bottomBar = { if (!useRail) TabBar(selected, unfinished, select) },
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                if (useRail) TabRail(selected, select)
+                if (useRail) TabRail(selected, unfinished, select)
                 Box(Modifier.weight(1f).fillMaxSize().imePadding()) {
                     Screens(navController, graph, startServerId, scrollToTop)
                 }
@@ -205,7 +213,7 @@ private fun Screens(
             val viewModel = viewModel {
                 BrowseViewModel(
                     route.serverId, route.path, graph.files, graph.servers, graph.passwords, graph.settings,
-                    graph.connector, graph.serverSaver, graph.drafts,
+                    graph.connector, graph.serverSaver, graph.drafts, graph.transfers, graph.uploadSources,
                 )
             }
             val navigation = remember(navController, entry) { navController.browseFrom(entry, route) }
@@ -216,6 +224,7 @@ private fun Screens(
             val viewModel = viewModel {
                 ViewerViewModel(
                     route.serverId, route.path, graph.files, graph.previews, graph.servers, graph.settings, graph.drafts,
+                    graph.transfers,
                 )
             }
             val navigation = remember(navController, entry) {
@@ -243,7 +252,7 @@ private fun Screens(
                 onOpenFolder = { navController.ifCurrent(entry) { navController.navigate(BrowseRoute(it.serverId, it.path)) } },
             )
         }
-        composable<TransfersRoute> { TransfersScreen() }
+        composable<TransfersRoute> { TransfersScreen(viewModel { TransfersViewModel(graph.transfers, graph.servers) }) }
         composable<SettingsRoute> { SettingsScreen(viewModel { SettingsViewModel(graph.settings, graph.servers) }) }
     }
 
@@ -322,15 +331,31 @@ private fun NavHostController.returnToTop(scrollToTop: MutableSharedFlow<Unit>) 
     if (isAtTop) scrollToTop.tryEmit(Unit) else popBackStack(BrowseRoute(route.serverId), inclusive = false)
 }
 
+/** @param unfinished how many transfers are running or waiting */
 @Composable
-private fun TabBar(selected: Tab?, onSelect: (Tab) -> Unit) {
+private fun TabIcon(tab: Tab, unfinished: Int) {
+    BadgedBox(
+        badge = {
+            if (tab == Tab.TRANSFERS && unfinished > 0) {
+                Badge(Modifier.testTag("transfers_badge").semantics { contentDescription = "$unfinished unfinished" }) {
+                    Text("$unfinished")
+                }
+            }
+        },
+    ) {
+        // The label below says the same.
+        Icon(tab.icon, contentDescription = null)
+    }
+}
+
+@Composable
+private fun TabBar(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
     NavigationBar(Modifier.testTag("nav_bar")) {
         Tab.entries.forEach { tab ->
             NavigationBarItem(
                 selected = tab == selected,
                 onClick = { onSelect(tab) },
-                // The label below says the same.
-                icon = { Icon(tab.icon, contentDescription = null) },
+                icon = { TabIcon(tab, unfinished) },
                 label = { Text(tab.label) },
                 modifier = Modifier.testTag(tab.tag),
             )
@@ -339,13 +364,13 @@ private fun TabBar(selected: Tab?, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun TabRail(selected: Tab?, onSelect: (Tab) -> Unit) {
+private fun TabRail(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
     NavigationRail(Modifier.testTag("nav_rail"), windowInsets = WindowInsets(0, 0, 0, 0)) {
         Tab.entries.forEach { tab ->
             NavigationRailItem(
                 selected = tab == selected,
                 onClick = { onSelect(tab) },
-                icon = { Icon(tab.icon, contentDescription = null) },
+                icon = { TabIcon(tab, unfinished) },
                 label = { Text(tab.label) },
                 modifier = Modifier.testTag(tab.tag),
             )

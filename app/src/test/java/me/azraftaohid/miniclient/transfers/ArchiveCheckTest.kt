@@ -7,7 +7,7 @@ import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.random.Random
-import me.azraftaohid.miniclient.protocol.ArchiveFormat
+import me.azraftaohid.miniclient.core.ArchiveFormat
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

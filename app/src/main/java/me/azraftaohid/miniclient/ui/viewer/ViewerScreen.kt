@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.WrapText
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -45,6 +46,7 @@ import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
 import me.azraftaohid.miniclient.ui.common.rememberBrowser
+import me.azraftaohid.miniclient.ui.common.rememberDownloadNotice
 import me.azraftaohid.miniclient.ui.editor.EditorLaunchDialogs
 import me.azraftaohid.miniclient.ui.markdown.MarkdownView
 
@@ -57,8 +59,6 @@ internal class ViewerNavigation(
 
 /**
  * Shows one file.
- *
- * @param onDownload null until the app can download files (S-21)
  */
 @Composable
 internal fun ViewerScreen(
@@ -66,11 +66,15 @@ internal fun ViewerScreen(
     onBack: () -> Unit,
     navigation: ViewerNavigation,
     modifier: Modifier = Modifier,
-    onDownload: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(enabled = state.find != null, onBack = viewModel::closeFind)
     UseLink(state.link, viewModel::finishLink)
+    val sayDownloading = rememberDownloadNotice()
+    val download = {
+        viewModel.download()
+        sayDownloading()
+    }
     // Not while another screen covers this one, because a save can change the file more than once.
     LaunchedEffect(state.isOutdated) { if (state.isOutdated) viewModel.load() }
     EditorLaunchDialogs(viewModel.editor, navigation.openEditor)
@@ -78,13 +82,13 @@ internal fun ViewerScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = { ViewerTopBar(state, viewModel, onBack) },
+        topBar = { ViewerTopBar(state, viewModel, onBack, download) },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             if (state.isClosed) {
                 EmptyState("Server deleted", "This file was on a server that you have deleted.")
             } else {
-                Content(state, viewModel, navigation, onDownload)
+                Content(state, viewModel, navigation, download)
             }
             state.failure?.let {
                 // The folder screen can update the address and ask for a password.
@@ -105,7 +109,7 @@ private fun Content(
     state: ViewerState,
     viewModel: ViewerViewModel,
     navigation: ViewerNavigation,
-    onDownload: (() -> Unit)?,
+    onDownload: () -> Unit,
 ) {
     when (val content = state.content) {
         null -> Unit
@@ -164,7 +168,7 @@ private fun MarkdownTabs(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack: () -> Unit) {
+private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack: () -> Unit, onDownload: () -> Unit) {
     TopAppBar(
         windowInsets = WindowInsets(0, 0, 0, 0),
         title = { Text(state.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -192,6 +196,10 @@ private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack:
                 }
             }
             if (!state.isClosed) {
+                // Without a name, the app does not know yet what the address leads to.
+                IconButton(onDownload, Modifier.testTag("viewer_download"), enabled = state.name.isNotEmpty()) {
+                    Icon(Icons.Filled.Download, contentDescription = "Download")
+                }
                 IconButton(
                     onClick = { viewModel.requestLink(LinkTarget.SHARE) },
                     modifier = Modifier.testTag("viewer_share"),

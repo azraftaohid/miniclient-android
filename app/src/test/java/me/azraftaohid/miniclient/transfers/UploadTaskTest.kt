@@ -426,6 +426,29 @@ class UploadTaskTest {
     }
 
     @Test
+    fun `clearing gives back access to files that were not uploaded`() = test {
+        nas.canUpload = false
+        val id = upload("a.txt", "text")
+        app.awaitState(id, TransferState.FAILED)
+        assertEquals(1, sources.kept.size)
+        app.engine.clearEnded()
+        assertEquals(emptySet<String>(), sources.kept)
+        assertEquals(emptyList<TransferItem>(), app.engine.items.first())
+    }
+
+    @Test
+    fun `a skipped file is asked about again when it is repeated`() = test {
+        nas.files["a.txt"] = "old"
+        val id = upload("a.txt", "new", ExistingName.SKIP)
+        app.awaitState(id, TransferState.CANCELLED)
+        app.engine.retry(id)
+        app.awaitState(id, TransferState.NEEDS_DECISION)
+        app.engine.decide(id, ExistingName.KEEP_BOTH)
+        assertCompletes(id, "a-1.txt")
+        assertEquals("old", nas.files["a.txt"])
+    }
+
+    @Test
     fun `deleting the server stops its uploads and gives back access`() = test {
         nas.files["a.txt"] = "old"
         app.awaitState(upload("a.txt", "new"), TransferState.NEEDS_DECISION)

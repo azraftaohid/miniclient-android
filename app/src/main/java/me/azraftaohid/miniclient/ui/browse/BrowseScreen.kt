@@ -17,12 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.NoteAdd
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -50,6 +45,7 @@ import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
 import me.azraftaohid.miniclient.ui.common.rememberCopier
+import me.azraftaohid.miniclient.ui.common.rememberDownloadNotice
 import me.azraftaohid.miniclient.ui.editor.EditorLaunchDialogs
 import me.azraftaohid.miniclient.ui.servers.ConnectionQuestion
 
@@ -89,7 +85,7 @@ fun BrowseScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BrowseTopBar(state, viewModel, openAncestor) },
         floatingActionButton = {
-            (state.page as? RemotePage.Folder)?.let { CreateButtons(it, viewModel) }
+            (state.page as? RemotePage.Folder)?.takeIf { it.hasActions }?.let { FolderActions(it, viewModel) }
         },
     ) { padding ->
         if (state.isClosed) {
@@ -110,26 +106,11 @@ fun BrowseScreen(
         ConnectionQuestion(it, viewModel::accept, viewModel::enterPassword, viewModel::dismissQuestion)
     }
     EditorLaunchDialogs(viewModel.editor, navigation.openEditor)
+    ExistingNameDialog(viewModel.uploads)
     when (val action = state.action) {
         null -> Unit
         is FolderAction.NewFolder -> NewFolderDialog(action, viewModel::createFolder, viewModel::dismissAction)
         is FolderAction.Delete -> DeleteEntryDialog(action, viewModel::confirmDelete, viewModel::dismissAction)
-    }
-}
-
-@Composable
-private fun CreateButtons(folder: RemotePage.Folder, viewModel: BrowseViewModel) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (folder.canCreateFolder) {
-            FloatingActionButton(viewModel::askForNewFolder, Modifier.testTag("new_folder")) {
-                Icon(Icons.Filled.CreateNewFolder, contentDescription = "New folder")
-            }
-        }
-        if (folder.canUpload) {
-            FloatingActionButton(viewModel::createFile, Modifier.testTag("new_file")) {
-                Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = "New text or Markdown file")
-            }
-        }
     }
 }
 
@@ -155,6 +136,11 @@ private fun Content(
     listState: LazyListState,
     navigation: BrowseNavigation,
 ) {
+    val sayDownloading = rememberDownloadNotice()
+    val downloadPage = {
+        viewModel.downloadPage()
+        sayDownloading()
+    }
     PullToRefreshBox(state.isRefreshing, viewModel::refresh, Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             state.failure?.let {
@@ -166,13 +152,20 @@ private fun Content(
             when (val page = state.page) {
                 // The list is left out until there is something to show, because an empty one forgets its position.
                 null -> Scrollable {}
-                is RemotePage.Folder -> FolderList(state, page, listState, navigation, viewModel::edit, viewModel::askToDelete)
+                is RemotePage.Folder -> FolderList(
+                    state, page, listState, navigation, viewModel::edit,
+                    onDownload = {
+                        viewModel.download(it)
+                        sayDownloading()
+                    },
+                    viewModel::askToDelete,
+                )
                 is RemotePage.SingleFile -> Scrollable {
                     // The root stands for the saved address, if that leads to a file.
                     val open = { navigation.openFile(state.path ?: RemotePath.ROOT) }
-                    SingleFileCard(page, onPreview = open, onDownload = null)
+                    SingleFileCard(page, onPreview = open, onDownload = downloadPage)
                 }
-                is RemotePage.Website -> Scrollable { WebsiteCard(page, onDownload = null) }
+                is RemotePage.Website -> Scrollable { WebsiteCard(page, onDownload = downloadPage) }
             }
         }
         if (state.isLoading && !state.isRefreshing) {
@@ -194,6 +187,7 @@ private fun FolderList(
     listState: LazyListState,
     navigation: BrowseNavigation,
     onEdit: (RemoteEntry) -> Unit,
+    onDownload: (RemoteEntry) -> Unit,
     onDelete: (RemoteEntry) -> Unit,
 ) {
     val copy = rememberCopier()
@@ -203,8 +197,8 @@ private fun FolderList(
         modifier = Modifier.fillMaxSize().testTag("browse_list"),
         contentPadding = PaddingValues(
             start = 16.dp, top = 8.dp, end = 16.dp,
-            // Leaves room for the buttons, so that they do not hide the last item's menu.
-            bottom = 8.dp + 72.dp * listOf(folder.canCreateFolder, folder.canUpload).count { it } + 8.dp,
+            // Leaves room for the button, so that it does not hide the last item's menu.
+            bottom = if (folder.hasActions) 88.dp else 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -218,6 +212,7 @@ private fun FolderList(
                 onClick = { if (entry.isFolder) navigation.openFolder(path) else navigation.openFile(path) },
                 onCopyLink = { copy("Link", entry.link) },
                 onEdit = { onEdit(entry) }.takeIf { folder.canUpload && !entry.isFolder && isText(entry.name) },
+                onDownload = { onDownload(entry) }.takeIf { !entry.isFolder },
                 onDelete = { onDelete(entry) }.takeIf { entry.canDelete },
             )
         }
@@ -247,7 +242,7 @@ private fun RemotePage.Folder.permissions(): List<String> = listOfNotNull(
     "Upload".takeIf { canUpload },
     "New folder".takeIf { canCreateFolder },
     "Delete".takeIf { canDelete },
-    "Archives".takeIf { hasArchives },
+    "Archives".takeIf { archiveFormats.isNotEmpty() },
 )
 
 @Composable

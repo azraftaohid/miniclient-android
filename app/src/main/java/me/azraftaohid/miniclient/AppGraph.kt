@@ -38,9 +38,9 @@ class AppGraph(context: Context) {
     /** Never cancelled, so that a save or transfer goes on when its screen is closed (`EDIT-08`). */
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val documentSaver = DocumentSaver(drafts, files, work)
+    val uploadSources = UploadSources(context.contentResolver)
     val transfers = TransferEngine(
-        TransferQueue(context.noBackupFilesDir), files, DownloadsFolder(context.contentResolver),
-        UploadSources(context.contentResolver), work,
+        TransferQueue(context.noBackupFilesDir), files, DownloadsFolder(context.contentResolver), uploadSources, work,
     )
     val serverRemover = ServerRemover(servers, passwords, settings, httpClients, drafts, transfers, previewRoot)
     val serverSaver = ServerSaver(servers, passwords, serverRemover::forgetClient)

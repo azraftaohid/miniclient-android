@@ -3,9 +3,9 @@ package me.azraftaohid.miniclient.contract
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.runBlocking
+import me.azraftaohid.miniclient.core.ArchiveFormat
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerError
-import me.azraftaohid.miniclient.protocol.ArchiveFormat
 import me.azraftaohid.miniclient.protocol.Listing
 import me.azraftaohid.miniclient.protocol.ListingEntry
 import me.azraftaohid.miniclient.protocol.serverErrorOf

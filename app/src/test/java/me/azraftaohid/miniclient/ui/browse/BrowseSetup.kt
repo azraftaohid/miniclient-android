@@ -23,6 +23,10 @@ import me.azraftaohid.miniclient.storage.JsonStore
 import me.azraftaohid.miniclient.storage.SecretBox
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.newKey
+import me.azraftaohid.miniclient.transfers.DownloadsInFolder
+import me.azraftaohid.miniclient.transfers.SourcesInMemory
+import me.azraftaohid.miniclient.transfers.TransferEngine
+import me.azraftaohid.miniclient.transfers.TransferQueue
 
 /** Everything behind the folder screens, as `AppGraph` builds it. The main dispatcher must be set. */
 internal class BrowseSetup(root: File, private val clients: HttpClients = HttpClients()) : AutoCloseable {
@@ -35,6 +39,12 @@ internal class BrowseSetup(root: File, private val clients: HttpClients = HttpCl
     val settings = SettingsStore(root, root, scope)
     val drafts = DraftStore(root)
     val files = RemoteFiles(servers, passwords, clients)
+
+    /** Not the scope of the stores. A transfer that writes its last state would wait for itself. */
+    private val work = JsonStore.defaultScope()
+    val downloads = DownloadsInFolder(root.resolve("Download"))
+    val sources = SourcesInMemory()
+    val transfers = TransferEngine(TransferQueue(root, scope), files, downloads, sources, work)
 
     /** Saves the server with the ID `a`. */
     fun save(
@@ -51,11 +61,12 @@ internal class BrowseSetup(root: File, private val clients: HttpClients = HttpCl
         serverId, path, files, servers, passwords, settings,
         ServerConnector(clients) { listOf(InetAddress.getByName("192.168.1.5")) },
         ServerSaver(servers, passwords) { clients.evict(passwords.accessTo(it)) },
-        drafts,
+        drafts, transfers, sources,
     ).also(opened::add)
 
     override fun close() {
         opened.forEach { it.viewModelScope.cancel() }
+        work.cancel()
         scope.cancel()
     }
 }

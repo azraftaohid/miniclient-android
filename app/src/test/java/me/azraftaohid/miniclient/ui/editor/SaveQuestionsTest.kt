@@ -274,7 +274,7 @@ class SaveQuestionsTest {
         val viewer = onMain {
             ViewerViewModel(
                 "a", path("a.txt"), app.files, PreviewFolder(folder.root.resolve("preview")), app.servers, app.settings,
-                app.drafts,
+                app.drafts, app.transfers,
             ) { null }
         }
         fun shown() = runBlocking {

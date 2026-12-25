@@ -22,7 +22,6 @@ import me.azraftaohid.miniclient.core.FileTypes
  * Stands in for a file that is not shown, and says why (`R-14`).
  *
  * @param isOpening whether the browser is about to open
- * @param onDownload null until the app can download files (S-21)
  */
 @Composable
 internal fun OtherFileCard(
@@ -31,7 +30,7 @@ internal fun OtherFileCard(
     isOpening: Boolean,
     onAcceptOffer: () -> Unit,
     onOpenInBrowser: () -> Unit,
-    onDownload: (() -> Unit)?,
+    onDownload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.verticalScroll(rememberScrollState())) {
@@ -61,7 +60,7 @@ internal fun OtherFileCard(
                     OutlinedButton(onOpenInBrowser, Modifier.testTag("open_in_browser"), enabled = !isOpening) {
                         Text("Open in browser")
                     }
-                    OutlinedButton(onClick = { onDownload?.invoke() }, enabled = onDownload != null) { Text("Download") }
+                    OutlinedButton(onDownload, Modifier.testTag("other_file_download")) { Text("Download") }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package me.azraftaohid.miniclient.protocol
 
+import me.azraftaohid.miniclient.core.ArchiveFormat
 import me.azraftaohid.miniclient.core.RemotePath
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals

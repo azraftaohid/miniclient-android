@@ -31,6 +31,8 @@ import me.azraftaohid.miniclient.files.RemoteFileInfo
 import me.azraftaohid.miniclient.files.RemoteFiles
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.storage.SettingsStore
+import me.azraftaohid.miniclient.transfers.TransferEngine
+import me.azraftaohid.miniclient.transfers.TransferKind
 import me.azraftaohid.miniclient.ui.editor.EditorLauncher
 import me.azraftaohid.miniclient.ui.markdown.MarkdownSource
 
@@ -151,6 +153,7 @@ internal class ViewerViewModel(
     private val servers: ServerStore,
     private val settings: SettingsStore,
     drafts: DraftStore,
+    private val transfers: TransferEngine,
     private val openPdf: (File) -> PdfPages? = PdfPages::openOrNull,
 ) : ViewModel() {
     val editor = EditorLauncher(drafts, viewModelScope)
@@ -327,6 +330,12 @@ internal class ViewerViewModel(
     fun selectTab(tab: MarkdownTab) {
         if (tab == MarkdownTab.RENDERED) closeFind()
         current.update { it.copy(tab = tab) }
+    }
+
+    /** Saves the file to Downloads. Does nothing as long as its name is not known. */
+    fun download() {
+        val name = current.value.name.ifEmpty { return }
+        viewModelScope.launch { transfers.download(RemoteRef(serverId, path), TransferKind.DOWNLOAD_FILE, name) }
     }
 
     // Finding text

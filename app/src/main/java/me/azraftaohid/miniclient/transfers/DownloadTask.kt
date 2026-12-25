@@ -3,11 +3,11 @@ package me.azraftaohid.miniclient.transfers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import me.azraftaohid.miniclient.core.ArchiveFormat
 import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.files.RemoteFiles
-import me.azraftaohid.miniclient.protocol.ArchiveFormat
 import me.azraftaohid.miniclient.protocol.Download
 import me.azraftaohid.miniclient.protocol.MiniserveApi
 import me.azraftaohid.miniclient.protocol.ResumePoint
