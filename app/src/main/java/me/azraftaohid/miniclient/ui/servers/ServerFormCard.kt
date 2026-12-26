@@ -4,13 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,10 +22,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import me.azraftaohid.miniclient.ui.common.CompactPillButton
+import me.azraftaohid.miniclient.ui.common.ExpressiveCard
 import me.azraftaohid.miniclient.ui.common.PasswordField
+import me.azraftaohid.miniclient.ui.common.PrimaryPillButton
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
 import me.azraftaohid.miniclient.ui.common.UserField
 import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
+
+private val fieldShape = RoundedCornerShape(14.dp)
 
 @Composable
 internal fun ServerFormCard(
@@ -35,7 +43,8 @@ internal fun ServerFormCard(
 ) {
     val isNew = form.serverId == null
     val submit = { if (form.address.isNotBlank()) viewModel.submitForm() }
-    ElevatedCard(modifier.fillMaxWidth().testTag("server_form"), shape = MaterialTheme.shapes.large) {
+    val colors = MaterialTheme.colorScheme
+    ExpressiveCard(modifier.fillMaxWidth().testTag("server_form")) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (isNew) "Add server" else "Edit server", style = MaterialTheme.typography.titleLarge)
             AddressField(form, !isConnecting, { address -> viewModel.changeForm { it.copy(address = address) } }, submit)
@@ -45,6 +54,11 @@ internal fun ServerFormCard(
                 label = { Text("Name (optional)") },
                 singleLine = true,
                 enabled = !isConnecting,
+                shape = fieldShape,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.primary,
+                    unfocusedBorderColor = colors.outline,
+                ),
                 keyboardOptions = KeyboardOptions(
                     imeAction = if (form.showsCredentials) ImeAction.Next else ImeAction.Done,
                 ),
@@ -60,7 +74,10 @@ internal fun ServerFormCard(
                     form.password, submit, Modifier.fillMaxWidth(), !isConnecting,
                 )
             } else {
-                TextButton(onClick = { viewModel.changeForm { it.copy(showsCredentials = true) } }) {
+                TextButton(
+                    onClick = { viewModel.changeForm { it.copy(showsCredentials = true) } },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text("Add user name and password")
                 }
             }
@@ -72,12 +89,25 @@ internal fun ServerFormCard(
             ) {
                 if (isConnecting) {
                     ConnectingLabel(Modifier.weight(1f))
-                    TextButton(viewModel::cancelConnection) { Text("Stop") }
+                    CompactPillButton(
+                        text = "Stop",
+                        onClick = viewModel::cancelConnection,
+                        containerColor = colors.surfaceContainer,
+                        contentColor = colors.onSurface,
+                        borderColor = colors.outline,
+                    )
                 } else {
-                    TextButton(viewModel::closeForm) { Text("Cancel") }
-                    Button(submit, enabled = form.address.isNotBlank(), modifier = Modifier.testTag("submit_server")) {
-                        Text(if (isNew) "Connect" else "Save")
-                    }
+                    TextButton(
+                        onClick = viewModel::closeForm,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                    ) { Text("Cancel") }
+                    PrimaryPillButton(
+                        text = if (isNew) "Connect" else "Save",
+                        onClick = submit,
+                        enabled = form.address.isNotBlank(),
+                        modifier = Modifier.testTag("submit_server"),
+                    )
                 }
             }
         }
@@ -86,6 +116,7 @@ internal fun ServerFormCard(
 
 @Composable
 private fun AddressField(form: ServerForm, enabled: Boolean, onChange: (String) -> Unit, onDone: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     OutlinedTextField(
         value = form.address,
         onValueChange = onChange,
@@ -94,6 +125,11 @@ private fun AddressField(form: ServerForm, enabled: Boolean, onChange: (String) 
         singleLine = true,
         enabled = enabled,
         isError = form.isAddressInvalid,
+        shape = fieldShape,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = colors.primary,
+            unfocusedBorderColor = colors.outline,
+        ),
         supportingText = {
             Text(
                 if (form.isAddressInvalid) "This is not the address of a server."
@@ -107,7 +143,7 @@ private fun AddressField(form: ServerForm, enabled: Boolean, onChange: (String) 
             imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFontFamily),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFontFamily, fontSize = 14.sp),
         modifier = Modifier.fillMaxWidth().testTag("address_field"),
     )
 }
