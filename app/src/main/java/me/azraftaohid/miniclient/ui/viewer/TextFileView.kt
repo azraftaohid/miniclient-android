@@ -1,6 +1,6 @@
 package me.azraftaohid.miniclient.ui.viewer
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -24,10 +27,13 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -136,24 +142,36 @@ internal fun TextFileView(
 @Composable
 private fun InfoBar(content: TextContent) {
     val copy = rememberCopier()
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
-        val lines = content.rows.lineCount
-        Text(
-            listOfNotNull(
-                content.language.uppercase(Locale.ROOT),
-                if (lines == 1) "1 line" else String.format(Locale.US, "%,d lines", lines),
-                "not UTF-8, view only".takeIf { !content.isEditable },
-            ).joinToString(" • "),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).testTag("viewer_info"),
-        )
-        TextButton({ copy("Text", content.rows.text) }, Modifier.testTag("viewer_copy_all")) {
-            Icon(Icons.Filled.ContentCopy, contentDescription = null, Modifier.size(16.dp))
-            Text("Copy all", Modifier.padding(start = 6.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val lines = content.rows.lineCount
+            Text(
+                listOfNotNull(
+                    content.language.uppercase(Locale.ROOT),
+                    if (lines == 1) "1 line" else String.format(Locale.US, "%,d lines", lines),
+                    "not UTF-8, view only".takeIf { !content.isEditable },
+                ).joinToString(" • "),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.weight(1f).testTag("viewer_info"),
+            )
+            TextButton(
+                onClick = { copy("Text", content.rows.text) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("viewer_copy_all"),
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
+            ) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = null, Modifier.size(16.dp))
+                Text("Copy all", Modifier.padding(start = 6.dp))
+            }
         }
     }
 }
@@ -161,10 +179,11 @@ private fun InfoBar(content: TextContent) {
 @Composable
 private fun FindBar(find: FindState, viewModel: ViewerViewModel) {
     val focus = remember { FocusRequester() }
+    val colors = MaterialTheme.colorScheme
     // After a rotation, the keyboard should not open again.
     LaunchedEffect(Unit) { if (find.query.isEmpty()) focus.requestFocus() }
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OutlinedTextField(
@@ -172,12 +191,20 @@ private fun FindBar(find: FindState, viewModel: ViewerViewModel) {
             onValueChange = viewModel::find,
             placeholder = { Text("Find") },
             singleLine = true,
+            shape = CircleShape,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = colors.surfaceContainer,
+                unfocusedContainerColor = colors.surfaceContainer,
+                focusedBorderColor = colors.primary,
+                unfocusedBorderColor = colors.outline,
+            ),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { viewModel.findNext() }),
             suffix = {
                 Text(
                     find.countText(),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                    color = colors.primary,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("find_count"),
                 )
             },

@@ -7,16 +7,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.miniclient.core.FileTypes
+import me.azraftaohid.miniclient.ui.common.ExpressiveCard
+import me.azraftaohid.miniclient.ui.common.PrimaryPillButton
+import me.azraftaohid.miniclient.ui.common.TonalPillButton
 
 /**
  * Stands in for a file that is not shown, and says why (`R-14`).
@@ -34,9 +34,8 @@ internal fun OtherFileCard(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.verticalScroll(rememberScrollState())) {
-        ElevatedCard(
-            Modifier.fillMaxWidth().padding(16.dp).testTag("other_file_card"),
-            shape = MaterialTheme.shapes.large,
+        ExpressiveCard(
+            modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("other_file_card"),
         ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(name, style = MaterialTheme.typography.titleMedium)
@@ -51,16 +50,28 @@ internal fun OtherFileCard(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag("other_file_reason"),
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     if (file.offer != null) {
-                        Button(onAcceptOffer, Modifier.testTag("preview_accept")) {
-                            Text(if (file.offer == PreviewOffer.PREVIEW_LARGE_PDF) "Preview anyway" else "Preview")
-                        }
+                        PrimaryPillButton(
+                            text = if (file.offer == PreviewOffer.PREVIEW_LARGE_PDF) "Preview anyway" else "Preview",
+                            onClick = onAcceptOffer,
+                            modifier = Modifier.testTag("preview_accept"),
+                        )
                     }
-                    OutlinedButton(onOpenInBrowser, Modifier.testTag("open_in_browser"), enabled = !isOpening) {
-                        Text("Open in browser")
-                    }
-                    OutlinedButton(onDownload, Modifier.testTag("other_file_download")) { Text("Download") }
+                    TonalPillButton(
+                        text = "Open in browser",
+                        onClick = onOpenInBrowser,
+                        enabled = !isOpening,
+                        modifier = Modifier.testTag("open_in_browser"),
+                    )
+                    TonalPillButton(
+                        text = "Download",
+                        onClick = onDownload,
+                        modifier = Modifier.testTag("other_file_download"),
+                    )
                 }
             }
         }

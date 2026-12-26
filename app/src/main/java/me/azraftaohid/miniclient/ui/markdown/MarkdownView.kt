@@ -13,11 +13,13 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
@@ -25,7 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +58,8 @@ import kotlinx.serialization.json.put
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.files.RemoteLink
+import me.azraftaohid.miniclient.ui.common.TonalPillButton
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 /** A document that ends the web view's process this often is not tried again by itself. */
 private const val MAX_CRASHES = 2
@@ -128,16 +131,29 @@ internal fun MarkdownView(
     Column(modifier) {
         message?.let { Notice(it, "markdown_message", onDismiss = { message = null }) }
         if (hasExternalImages && !mayLoadExternal) {
+            val colors = MaterialTheme.colorScheme
             Notice("Images from other sites are not shown.", "markdown_external_images") {
-                TextButton({ mayLoadExternal = true }, Modifier.testTag("markdown_load_images")) {
-                    Text("Load external images")
-                }
+                TonalPillButton(
+                    text = "Load external images",
+                    onClick = { mayLoadExternal = true },
+                    containerColor = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                    borderColor = MiniClientTheme.palette.primaryBorder,
+                    modifier = Modifier.testTag("markdown_load_images"),
+                )
             }
         }
         val url = baseUrl ?: return@Column
         if (crashes >= MAX_CRASHES) {
+            val colors = MaterialTheme.colorScheme
             Notice("This document cannot be rendered on this phone.", "markdown_failed") {
-                TextButton({ crashes = 0 }) { Text("Try again") }
+                TonalPillButton(
+                    text = "Try again",
+                    onClick = { crashes = 0 },
+                    containerColor = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                    borderColor = MiniClientTheme.palette.primaryBorder,
+                )
             }
             return@Column
         }
@@ -170,16 +186,24 @@ private fun Notice(
     onDismiss: (() -> Unit)? = null,
     action: @Composable () -> Unit = {},
 ) {
-    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondaryContainer) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surfaceContainer,
+        border = BorderStroke(1.dp, colors.outline),
+    ) {
         // With a large font, a long button gets its own line instead of all the space.
         FlowRow(
-            Modifier.padding(start = 16.dp, end = 4.dp),
-            horizontalArrangement = Arrangement.End,
+            Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text,
                 style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurface,
                 modifier = Modifier.weight(1f).padding(vertical = 8.dp).testTag(tag)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )

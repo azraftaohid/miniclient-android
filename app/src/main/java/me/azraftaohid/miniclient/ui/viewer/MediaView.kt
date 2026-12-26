@@ -2,6 +2,7 @@ package me.azraftaohid.miniclient.ui.viewer
 
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,19 +14,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +62,11 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import me.azraftaohid.miniclient.ui.common.ExpressiveCard
+import me.azraftaohid.miniclient.ui.common.PrimaryPillButton
+import me.azraftaohid.miniclient.ui.common.TonalCircleIconButton
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
+import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 /**
  * Plays audio or video, and starts by itself the first time (`R-25`). It pauses as soon as it is no longer on the
@@ -130,61 +137,92 @@ internal fun MediaView(player: Player, name: String, mimeType: String, modifier:
 @Composable
 private fun Sound(playback: Playback, name: String) {
     val metadata = playback.metadata
+    val colors = MaterialTheme.colorScheme
     val artwork by produceState<ImageBitmap?>(null, metadata.artworkData) {
         value = metadata.artworkData?.let { bytes ->
             withContext(Dispatchers.Default) { decodeImageOrNull(bytes)?.asImageBitmap() }
         }
     }
-    Column(
-        Modifier.fillMaxSize().padding(24.dp).testTag("media_audio"),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val cover = Modifier.weight(1f, fill = false).sizeIn(maxWidth = 320.dp, maxHeight = 320.dp)
-        val image = artwork
-        if (image != null) {
-            Image(image, contentDescription = "Cover", cover.clip(MaterialTheme.shapes.large).testTag("media_artwork"))
-        } else {
-            Surface(cover, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Icon(Icons.Filled.MusicNote, contentDescription = null, Modifier.padding(32.dp).size(96.dp))
+    Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+        ExpressiveCard(
+            shape = RoundedCornerShape(26.dp),
+            modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().testTag("media_audio"),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val cover = Modifier.weight(1f, fill = false).sizeIn(maxWidth = 280.dp, maxHeight = 280.dp)
+                val image = artwork
+                if (image != null) {
+                    Image(
+                        image,
+                        contentDescription = "Cover",
+                        cover.clip(MaterialTheme.shapes.extraLarge).testTag("media_artwork"),
+                    )
+                } else {
+                    Surface(
+                        cover,
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = colors.surfaceContainer,
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                    ) {
+                        Icon(
+                            Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.padding(36.dp).size(88.dp),
+                        )
+                    }
+                }
+                Text(
+                    metadata.title?.toString() ?: name,
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                metadata.artist?.let {
+                    Text(
+                        it.toString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (playback.isPictureMissing) {
+                    Text(
+                        "This phone cannot show the picture of this video.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
-        }
-        Text(
-            metadata.title?.toString() ?: name,
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        metadata.artist?.let {
-            Text(
-                it.toString(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (playback.isPictureMissing) {
-            Text(
-                "This phone cannot show the picture of this video.",
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }
 
 @Composable
 private fun Problem(message: String, onRetry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("media_problem"),
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.errorContainer,
+        shape = RoundedCornerShape(16.dp),
+        color = colors.errorContainer,
+        contentColor = colors.onErrorContainer,
+        border = BorderStroke(1.dp, MiniClientTheme.palette.errorBorder),
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(message, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onRetry, Modifier.testTag("media_retry")) { Text("Try again") }
+            PrimaryPillButton(
+                text = "Try again",
+                onClick = onRetry,
+                containerColor = colors.error,
+                contentColor = colors.onError,
+                modifier = Modifier.testTag("media_retry"),
+            )
         }
     }
 }
@@ -194,37 +232,60 @@ private fun Problem(message: String, onRetry: () -> Unit) {
 private fun Controls(playback: Playback, onPlayPause: () -> Unit, onSeek: (Long) -> Unit) {
     // Where the user is dragging the slider to. The player goes there only at the end.
     var target by remember { mutableStateOf<Float?>(null) }
+    val colors = MaterialTheme.colorScheme
     val duration = playback.duration
     val position = target?.toLong() ?: playback.position
     val slider = remember(duration) { SliderState(trackRange = 0f..(duration ?: 0).coerceAtLeast(1).toFloat()) }
     slider.value = position.toFloat()
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.surfaceContainer,
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
-        IconButton(onPlayPause, Modifier.testTag("media_play")) {
-            if (playback.isActive) Icon(Icons.Filled.Pause, contentDescription = "Pause")
-            else Icon(Icons.Filled.PlayArrow, contentDescription = "Play")
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TonalCircleIconButton(
+                onClick = onPlayPause,
+                contentDescription = if (playback.isActive) "Pause" else "Play",
+                icon = if (playback.isActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary,
+                modifier = Modifier.testTag("media_play"),
+            )
+            Text(
+                formatTime(position),
+                Modifier.testTag("media_position"),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                color = colors.onSurface,
+            )
+            Slider(
+                state = slider,
+                onValueChange = { target = it },
+                colors = SliderDefaults.colors(
+                    thumbColor = colors.primary,
+                    activeTrackColor = colors.primary,
+                    inactiveTrackColor = colors.surfaceContainerHigh,
+                ),
+                modifier = Modifier.weight(1f).testTag("media_slider").semantics {
+                    contentDescription = "Position"
+                    stateDescription = formatTime(position)
+                },
+                enabled = playback.canSeek && duration != null,
+                onValueChangeFinished = {
+                    target?.let { onSeek(it.toLong()) }
+                    target = null
+                },
+            )
+            Text(
+                duration?.let(::formatTime) ?: "--:--",
+                Modifier.testTag("media_duration"),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                color = colors.onSurfaceVariant,
+            )
         }
-        Text(formatTime(position), Modifier.testTag("media_position"), style = MaterialTheme.typography.labelMedium)
-        Slider(
-            state = slider,
-            onValueChange = { target = it },
-            modifier = Modifier.weight(1f).testTag("media_slider").semantics {
-                contentDescription = "Position"
-                stateDescription = formatTime(position)
-            },
-            enabled = playback.canSeek && duration != null,
-            onValueChangeFinished = {
-                target?.let { onSeek(it.toLong()) }
-                target = null
-            },
-        )
-        Text(
-            duration?.let(::formatTime) ?: "--:--",
-            Modifier.testTag("media_duration"),
-            style = MaterialTheme.typography.labelMedium,
-        )
     }
 }

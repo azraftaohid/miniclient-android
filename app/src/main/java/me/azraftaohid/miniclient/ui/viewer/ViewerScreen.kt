@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,11 +26,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +50,7 @@ import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.ui.common.EmptyState
+import me.azraftaohid.miniclient.ui.common.SegmentedPillRow
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
 import me.azraftaohid.miniclient.ui.common.rememberBrowser
 import me.azraftaohid.miniclient.ui.common.rememberDownloadNotice
@@ -149,16 +153,15 @@ private fun MarkdownTabs(
     navigation: ViewerNavigation,
 ) {
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(state.tab.ordinal) {
-            MarkdownTab.entries.forEach { tab ->
-                Tab(
-                    selected = tab == state.tab,
-                    onClick = { viewModel.selectTab(tab) },
-                    modifier = Modifier.testTag("viewer_tab_${tab.name.lowercase()}"),
-                    text = { Text(if (tab == MarkdownTab.RENDERED) "Rendered" else "Source") },
-                )
-            }
-        }
+        SegmentedPillRow(
+            options = MarkdownTab.entries.map { tab ->
+                tab.name.lowercase() to if (tab == MarkdownTab.RENDERED) "Rendered" else "Source"
+            },
+            selectedIndex = state.tab.ordinal,
+            onSelect = { index -> viewModel.selectTab(MarkdownTab.entries[index]) },
+            tagPrefix = "viewer_tab",
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+        )
         when {
             state.tab == MarkdownTab.SOURCE -> Source(state, content, viewModel)
             markdown.isTooLarge -> EmptyState(
@@ -176,9 +179,21 @@ private fun MarkdownTabs(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack: () -> Unit, onDownload: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     TopAppBar(
         windowInsets = WindowInsets(0, 0, 0, 0),
-        title = { Text(state.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = colors.background,
+            scrolledContainerColor = colors.background,
+        ),
+        title = {
+            Text(
+                state.name,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         navigationIcon = {
             IconButton(onBack, Modifier.testTag("viewer_back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -187,14 +202,48 @@ private fun ViewerTopBar(state: ViewerState, viewModel: ViewerViewModel, onBack:
         actions = {
             if (state.isTextShown) {
                 IconButton(viewModel::openFind, Modifier.testTag("viewer_find")) {
-                    Icon(Icons.Filled.Search, contentDescription = "Find in this file")
+                    if (state.find != null) {
+                        Surface(
+                            modifier = Modifier.size(36.dp),
+                            shape = CircleShape,
+                            color = colors.primaryContainer,
+                            contentColor = colors.primary,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Filled.Search,
+                                    contentDescription = "Find in this file",
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Icon(Icons.Filled.Search, contentDescription = "Find in this file")
+                    }
                 }
                 IconToggleButton(
                     checked = state.wordWrap == true,
                     onCheckedChange = { viewModel.toggleWordWrap() },
                     modifier = Modifier.testTag("viewer_wrap"),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.WrapText, contentDescription = "Wrap long lines")
+                    if (state.wordWrap == true) {
+                        Surface(
+                            modifier = Modifier.size(36.dp),
+                            shape = CircleShape,
+                            color = colors.primaryContainer,
+                            contentColor = colors.primary,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.WrapText,
+                                    contentDescription = "Wrap long lines",
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Icon(Icons.AutoMirrored.Filled.WrapText, contentDescription = "Wrap long lines")
+                    }
                 }
             }
             if (state.canEdit) {
