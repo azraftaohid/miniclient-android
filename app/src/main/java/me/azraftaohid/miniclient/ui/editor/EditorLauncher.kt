@@ -1,8 +1,11 @@
 package me.azraftaohid.miniclient.ui.editor
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -11,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -24,6 +28,9 @@ import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.TextDocument
 import me.azraftaohid.miniclient.editing.Draft
 import me.azraftaohid.miniclient.editing.DraftStore
+import me.azraftaohid.miniclient.ui.common.PrimaryPillButton
+import me.azraftaohid.miniclient.ui.common.TonalPillButton
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 internal sealed interface EditorLaunch {
     /**
@@ -141,38 +148,62 @@ internal fun EditorLaunchDialogs(launcher: EditorLauncher, onOpen: (draftId: Str
             launcher.dismiss()
             onOpen(shown.draftId)
         }
-        is EditorLaunch.AskAboutDraft -> AlertDialog(
-            onDismissRequest = launcher::dismiss,
-            title = { Text("Resume your draft?") },
-            text = {
-                Text(
+        is EditorLaunch.AskAboutDraft -> {
+            val colors = MaterialTheme.colorScheme
+            val palette = MiniClientTheme.palette
+            AlertDialog(
+                onDismissRequest = launcher::dismiss,
+                shape = MaterialTheme.shapes.extraLarge,
+                containerColor = colors.surfaceContainer,
+                title = { Text("Resume your draft?", style = MaterialTheme.typography.headlineSmall) },
+                text = {
+                    Text(
+                        if (shown.isInterrupted) {
+                            "The last save of \"${shown.name}\" was interrupted. Resume the draft to finish it."
+                        } else {
+                            "This phone has unsaved changes to \"${shown.name}\"."
+                        },
+                        Modifier.verticalScroll(rememberScrollState()),
+                    )
+                },
+                confirmButton = {
+                    PrimaryPillButton("Resume draft", launcher::resume, Modifier.testTag("draft_resume"))
+                },
+                dismissButton = {
                     if (shown.isInterrupted) {
-                        "The last save of \"${shown.name}\" was interrupted. Resume the draft to finish it."
+                        TextButton(
+                            onClick = launcher::dismiss,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                        ) { Text("Cancel") }
                     } else {
-                        "This phone has unsaved changes to \"${shown.name}\"."
-                    },
-                    Modifier.verticalScroll(rememberScrollState()),
-                )
-            },
-            confirmButton = {
-                TextButton(launcher::resume, Modifier.testTag("draft_resume")) { Text("Resume draft") }
-            },
-            dismissButton = {
-                if (shown.isInterrupted) {
-                    TextButton(launcher::dismiss) { Text("Cancel") }
-                } else {
-                    TextButton(launcher::discard, Modifier.testTag("draft_discard")) {
-                        Text("Discard draft", color = MaterialTheme.colorScheme.error)
+                        TonalPillButton(
+                            text = "Discard draft",
+                            onClick = launcher::discard,
+                            containerColor = colors.errorContainer,
+                            contentColor = colors.error,
+                            borderColor = palette.errorBorder,
+                            modifier = Modifier.testTag("draft_discard"),
+                        )
                     }
-                }
-            },
-            modifier = Modifier.testTag("draft_question"),
-        )
-        is EditorLaunch.Failed -> AlertDialog(
-            onDismissRequest = launcher::dismiss,
-            text = { Text(shown.message) },
-            confirmButton = { TextButton(launcher::dismiss) { Text("OK") } },
-            modifier = Modifier.testTag("editor_launch_failed"),
-        )
+                },
+                modifier = Modifier
+                    .border(1.dp, colors.outline, MaterialTheme.shapes.extraLarge)
+                    .testTag("draft_question"),
+            )
+        }
+        is EditorLaunch.Failed -> {
+            val colors = MaterialTheme.colorScheme
+            AlertDialog(
+                onDismissRequest = launcher::dismiss,
+                shape = MaterialTheme.shapes.extraLarge,
+                containerColor = colors.surfaceContainer,
+                text = { Text(shown.message) },
+                confirmButton = { PrimaryPillButton("OK", launcher::dismiss) },
+                modifier = Modifier
+                    .border(1.dp, colors.outline, MaterialTheme.shapes.extraLarge)
+                    .testTag("editor_launch_failed"),
+            )
+        }
     }
 }

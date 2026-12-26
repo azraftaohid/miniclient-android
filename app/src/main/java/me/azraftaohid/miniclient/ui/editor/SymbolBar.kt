@@ -1,23 +1,35 @@
 package me.azraftaohid.miniclient.ui.editor
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
@@ -92,22 +104,52 @@ internal fun indentFor(fileName: String, text: CharSequence): String {
 
 @Composable
 internal fun SymbolBar(text: TextFieldState, fileName: String, modifier: Modifier = Modifier) {
-    Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).testTag("symbol_bar")) {
-            Key("Tab", "Indent", "symbol_indent") { text.insertIndent(indentFor(fileName, text.text)) }
-            for (symbol in symbols) Key("$symbol", null, "symbol_$symbol") { text.insertSymbol(symbol) }
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth(), color = colors.surfaceContainer) {
+        Column {
+            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp).testTag("symbol_bar"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Key("Tab", "Indent", "symbol_indent") { text.insertIndent(indentFor(fileName, text.text)) }
+                for (symbol in symbols) Key("$symbol", null, "symbol_$symbol") { text.insertSymbol(symbol) }
+            }
         }
     }
 }
 
 @Composable
 private fun Key(label: String, description: String?, tag: String, onClick: () -> Unit) {
-    TextButton(
-        onClick,
-        Modifier
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
             .testTag(tag)
             .semantics { description?.let { contentDescription = it } },
-        contentPadding = PaddingValues(horizontal = 8.dp),
-    ) { Text(label, fontFamily = MonoFontFamily) }
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.heightIn(min = 36.dp).widthIn(min = 38.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outline),
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    fontFamily = MonoFontFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (tag == "symbol_indent") colors.primary else colors.onSurface,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }

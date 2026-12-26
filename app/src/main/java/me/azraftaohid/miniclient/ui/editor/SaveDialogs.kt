@@ -1,14 +1,20 @@
 package me.azraftaohid.miniclient.ui.editor
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,11 +26,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.editing.SaveResult
 import me.azraftaohid.miniclient.editing.SaveResult.SaveAsOnly.Reason
+import me.azraftaohid.miniclient.ui.common.PrimaryPillButton
+import me.azraftaohid.miniclient.ui.common.TonalPillButton
 import me.azraftaohid.miniclient.ui.common.isUsableName
 import me.azraftaohid.miniclient.ui.common.nameProblem
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 /** What a question offers. The labels are the only place that names the choices. */
 internal enum class SaveChoice(val label: String, val isDestructive: Boolean = false) {
@@ -141,23 +151,58 @@ private fun interruptedDialog(name: String) = SaveDialogContent(
 
 @Composable
 private fun SaveDialog(content: SaveDialogContent, onChoose: (SaveChoice) -> Unit, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val palette = MiniClientTheme.palette
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(content.title) },
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = colors.surfaceContainer,
+        title = { Text(content.title, style = MaterialTheme.typography.headlineSmall) },
         text = { Text(content.text, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
             // Up to four, which do not fit next to each other.
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val firstSafe = content.choices.firstOrNull { !it.isDestructive }
                 for (choice in content.choices) {
-                    TextButton({ onChoose(choice) }, Modifier.testTag("save_${choice.name.lowercase()}")) {
-                        val colors = MaterialTheme.colorScheme
-                        Text(choice.label, color = if (choice.isDestructive) colors.error else colors.primary)
+                    val tag = Modifier.testTag("save_${choice.name.lowercase()}")
+                    when {
+                        choice.isDestructive -> TonalPillButton(
+                            text = choice.label,
+                            onClick = { onChoose(choice) },
+                            containerColor = colors.errorContainer,
+                            contentColor = colors.error,
+                            borderColor = palette.errorBorder,
+                            modifier = tag,
+                        )
+                        choice == firstSafe -> PrimaryPillButton(
+                            text = choice.label,
+                            onClick = { onChoose(choice) },
+                            modifier = tag,
+                        )
+                        else -> TonalPillButton(
+                            text = choice.label,
+                            onClick = { onChoose(choice) },
+                            containerColor = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurface,
+                            borderColor = colors.outline,
+                            modifier = tag,
+                        )
                     }
                 }
-                TextButton(onDismiss, Modifier.testTag("save_cancel")) { Text("Cancel") }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("save_cancel"),
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                ) { Text("Cancel") }
             }
         },
-        modifier = Modifier.testTag("save_question"),
+        modifier = Modifier
+            .border(1.dp, colors.outline, MaterialTheme.shapes.extraLarge)
+            .testTag("save_question"),
     )
 }
 
@@ -166,9 +211,12 @@ private fun SaveAsDialog(suggestion: String, onSave: (String) -> Unit, onDismiss
     var name by rememberSaveable { mutableStateOf(suggestion) }
     val problem = nameProblem(name)
     val save = { if (isUsableName(name)) onSave(name) }
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Save As") },
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = colors.surfaceContainer,
+        title = { Text("Save As", style = MaterialTheme.typography.headlineSmall) },
         text = {
             OutlinedTextField(
                 value = name,
@@ -176,6 +224,11 @@ private fun SaveAsDialog(suggestion: String, onSave: (String) -> Unit, onDismiss
                 label = { Text("File name in the same folder") },
                 singleLine = true,
                 isError = problem != null,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.primary,
+                    unfocusedBorderColor = colors.outline,
+                ),
                 supportingText = problem?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { save() }),
@@ -183,10 +236,18 @@ private fun SaveAsDialog(suggestion: String, onSave: (String) -> Unit, onDismiss
             )
         },
         confirmButton = {
-            TextButton(save, Modifier.testTag("save_as_ok"), enabled = isUsableName(name)) { Text("Save") }
+            PrimaryPillButton("Save", save, Modifier.testTag("save_as_ok"), enabled = isUsableName(name))
         },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-        modifier = Modifier.testTag("save_as_dialog"),
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+            ) { Text("Cancel") }
+        },
+        modifier = Modifier
+            .border(1.dp, colors.outline, MaterialTheme.shapes.extraLarge)
+            .testTag("save_as_dialog"),
     )
 }
 
@@ -194,9 +255,17 @@ private fun SaveAsDialog(suggestion: String, onSave: (String) -> Unit, onDismiss
 @Composable
 internal fun InterruptedSaveDialog(state: RecoveryState, viewModel: RecoveryViewModel, onOpen: (String) -> Unit) {
     val message = state.message
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = viewModel::close,
-        title = { Text(if (message == null) "Finish saving \"${state.name}\"?" else state.name) },
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = colors.surfaceContainer,
+        title = {
+            Text(
+                if (message == null) "Finish saving \"${state.name}\"?" else state.name,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        },
         text = {
             Text(
                 message ?: ("The app was closed while it replaced this file on \"${state.serverName}\". Until the save is " +
@@ -205,26 +274,50 @@ internal fun InterruptedSaveDialog(state: RecoveryState, viewModel: RecoveryView
             )
         },
         confirmButton = {
-            Column(horizontalAlignment = Alignment.End) {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (state.canContinue) {
-                    TextButton(viewModel::finishSave, Modifier.testTag("recovery_continue"), enabled = !state.isRunning) {
-                        Text(if (state.isRunning) "Saving…" else "Continue")
-                    }
+                    PrimaryPillButton(
+                        text = if (state.isRunning) "Saving…" else "Continue",
+                        onClick = viewModel::finishSave,
+                        enabled = !state.isRunning,
+                        modifier = Modifier.testTag("recovery_continue"),
+                    )
                 }
                 if (state.needsEditor) {
-                    TextButton(
-                        onClick = {
-                            viewModel.close()
-                            onOpen(state.draftId)
-                        },
-                        modifier = Modifier.testTag("recovery_open"),
-                    ) { Text("Open the editor") }
+                    val open = {
+                        viewModel.close()
+                        onOpen(state.draftId)
+                    }
+                    if (state.canContinue) {
+                        TonalPillButton(
+                            text = "Open the editor",
+                            onClick = open,
+                            containerColor = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurface,
+                            borderColor = colors.outline,
+                            modifier = Modifier.testTag("recovery_open"),
+                        )
+                    } else {
+                        PrimaryPillButton(
+                            text = "Open the editor",
+                            onClick = open,
+                            modifier = Modifier.testTag("recovery_open"),
+                        )
+                    }
                 }
-                TextButton(viewModel::close, Modifier.testTag("recovery_close")) {
-                    Text(if (state.canContinue) "Later" else "OK")
-                }
+                TextButton(
+                    onClick = viewModel::close,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("recovery_close"),
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                ) { Text(if (state.canContinue) "Later" else "OK") }
             }
         },
-        modifier = Modifier.testTag("recovery_dialog"),
+        modifier = Modifier
+            .border(1.dp, colors.outline, MaterialTheme.shapes.extraLarge)
+            .testTag("recovery_dialog"),
     )
 }

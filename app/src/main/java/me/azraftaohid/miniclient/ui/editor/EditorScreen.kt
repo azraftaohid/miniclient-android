@@ -1,6 +1,8 @@
 package me.azraftaohid.miniclient.ui.editor
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,8 +13,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -23,10 +27,9 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.WrapText
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,14 +38,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -70,8 +72,13 @@ import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.Limits
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
+import me.azraftaohid.miniclient.ui.common.CompactPillButton
 import me.azraftaohid.miniclient.ui.common.EmptyState
+import me.azraftaohid.miniclient.ui.common.ExpressiveCard
+import me.azraftaohid.miniclient.ui.common.PrimaryPillButton
+import me.azraftaohid.miniclient.ui.common.SegmentedPillRow
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
+import me.azraftaohid.miniclient.ui.common.TonalPillButton
 import me.azraftaohid.miniclient.ui.common.isUsableName
 import me.azraftaohid.miniclient.ui.common.nameProblem
 import me.azraftaohid.miniclient.ui.markdown.MarkdownSource
@@ -109,7 +116,11 @@ internal fun EditorScreen(
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (state.isSaving || state.content == EditorContent.Loading) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().testTag("editor_progress"))
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().testTag("editor_progress"),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                )
             }
             state.notice?.let { Notice(it, viewModel::dismissNotice) }
             when (val content = state.content) {
@@ -170,26 +181,52 @@ private fun MarkdownEditor(
     BoxWithConstraints(modifier) {
         val isWide = maxWidth >= 600.dp
         Column(Modifier.fillMaxSize()) {
-            PrimaryTabRow(state.tab.ordinal) {
-                EditorTab.entries.forEach { tab ->
-                    Tab(
-                        selected = tab == state.tab,
-                        onClick = { viewModel.selectTab(tab) },
-                        modifier = Modifier.testTag("editor_tab_${tab.name.lowercase()}"),
-                        text = { Text(if (tab == EditorTab.EDIT) "Edit" else if (isWide) "Edit and preview" else "Preview") },
-                    )
-                }
-            }
+            SegmentedPillRow(
+                options = EditorTab.entries.map { tab ->
+                    tab.name.lowercase() to when {
+                        tab == EditorTab.EDIT -> "Edit"
+                        isWide -> "Edit and preview"
+                        else -> "Preview"
+                    }
+                },
+                selectedIndex = state.tab.ordinal,
+                onSelect = { index -> viewModel.selectTab(EditorTab.entries[index]) },
+                tagPrefix = "editor_tab",
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+            )
             val showsPreview = state.tab == EditorTab.PREVIEW
+            val isSplit = isWide && showsPreview
             // Keeps the scroll position while only the preview is visible.
             val saved = rememberSaveableStateHolder()
-            Row(Modifier.weight(1f)) {
+            Row(
+                modifier = if (isSplit) {
+                    Modifier.weight(1f).padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                } else {
+                    Modifier.weight(1f)
+                },
+                horizontalArrangement = Arrangement.spacedBy(if (isSplit) 12.dp else 0.dp),
+            ) {
                 if (isWide || !showsPreview) {
-                    saved.SaveableStateProvider("text") { TextEditor(state, content, viewModel, Modifier.weight(1f)) }
+                    if (isSplit) {
+                        ExpressiveCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            saved.SaveableStateProvider("text") {
+                                TextEditor(state, content, viewModel, Modifier.fillMaxSize())
+                            }
+                        }
+                    } else {
+                        saved.SaveableStateProvider("text") {
+                            TextEditor(state, content, viewModel, Modifier.weight(1f))
+                        }
+                    }
                 }
-                if (isWide && showsPreview) VerticalDivider()
                 if (showsPreview) {
-                    Preview(content.text, source, onOpenFile, onOpenFolder, Modifier.weight(1f).fillMaxHeight())
+                    if (isSplit) {
+                        ExpressiveCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            Preview(content.text, source, onOpenFile, onOpenFolder, Modifier.fillMaxSize())
+                        }
+                    } else {
+                        Preview(content.text, source, onOpenFile, onOpenFolder, Modifier.weight(1f).fillMaxHeight())
+                    }
                 }
             }
         }
@@ -229,11 +266,17 @@ private const val PREVIEW_DELAY_MS = 350L
 @Composable
 private fun ToolsMenu(state: EditorState, viewModel: EditorViewModel) {
     var isOpen by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
     Box {
         IconButton({ isOpen = true }, Modifier.testTag("editor_menu")) {
             Icon(Icons.Filled.MoreVert, contentDescription = "More tools")
         }
-        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+        DropdownMenu(
+            expanded = isOpen,
+            onDismissRequest = { isOpen = false },
+            shape = MaterialTheme.shapes.medium,
+            containerColor = colors.surfaceContainer,
+        ) {
             DropdownMenuItem(
                 text = { Text("Find and replace") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
@@ -247,7 +290,7 @@ private fun ToolsMenu(state: EditorState, viewModel: EditorViewModel) {
             DropdownMenuItem(
                 text = { Text("Wrap long lines") },
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.WrapText, contentDescription = null) },
-                trailingIcon = { if (wraps) Icon(Icons.Filled.Check, contentDescription = null) },
+                trailingIcon = { if (wraps) Icon(Icons.Filled.Check, contentDescription = null, tint = colors.primary) },
                 onClick = {
                     isOpen = false
                     viewModel.toggleWordWrap()
@@ -261,16 +304,28 @@ private fun ToolsMenu(state: EditorState, viewModel: EditorViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditorTopBar(state: EditorState, viewModel: EditorViewModel) {
+    val colors = MaterialTheme.colorScheme
     TopAppBar(
         windowInsets = WindowInsets(0, 0, 0, 0),
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = colors.background,
+            scrolledContainerColor = colors.background,
+        ),
         title = {
             Column {
-                Text(if (state.canRename) "New file" else state.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (state.canRename) "New file" else state.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (state.isSaving || state.hasChanges) {
                     Text(
-                        if (state.isSaving) "Saving…" else "Not saved yet",
+                        if (state.isSaving) "• Saving…" else "• Not saved yet",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("editor_status"),
                     )
                 }
@@ -291,9 +346,14 @@ private fun EditorTopBar(state: EditorState, viewModel: EditorViewModel) {
                 val hasName by remember(content) {
                     derivedStateOf { content != null && isUsableName(content.name.text.toString()) }
                 }
-                IconButton({ viewModel.save() }, Modifier.testTag("editor_save"), enabled = hasName && !state.isSaving) {
-                    Icon(Icons.Filled.Save, contentDescription = "Save")
-                }
+                CompactPillButton(
+                    text = "Save",
+                    onClick = { viewModel.save() },
+                    enabled = hasName && !state.isSaving,
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
+                    modifier = Modifier.testTag("editor_save"),
+                )
             }
             if (content != null) ToolsMenu(state, viewModel)
         },
@@ -314,6 +374,7 @@ private fun UndoButtons(content: EditorContent.Editable) {
 @Composable
 private fun NameField(content: EditorContent.Editable, isEnabled: Boolean) {
     val problem by remember(content) { derivedStateOf { nameProblem(content.name.text.toString()) } }
+    val colors = MaterialTheme.colorScheme
     OutlinedTextField(
         state = content.name,
         enabled = isEnabled,
@@ -321,19 +382,43 @@ private fun NameField(content: EditorContent.Editable, isEnabled: Boolean) {
         isError = problem != null,
         supportingText = problem?.let { { Text(it) } },
         lineLimits = TextFieldLineLimits.SingleLine,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("editor_name"),
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = colors.primary,
+            unfocusedBorderColor = colors.outline,
+        ),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).testTag("editor_name"),
     )
 }
 
 @Composable
 private fun Notice(text: String, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("editor_notice"),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surfaceContainer,
+        border = BorderStroke(1.dp, colors.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("editor_notice"),
     ) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onDismiss, Modifier.testTag("editor_notice_ok")) { Text("OK") }
+        Row(
+            Modifier.padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text,
+                Modifier.weight(1f).padding(vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurface,
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("editor_notice_ok"),
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
+            ) { Text("OK") }
         }
     }
 }
@@ -360,15 +445,18 @@ private fun ReadOnlyExplanation(content: EditorContent.ReadOnly, onView: () -> U
     ) {
         Text("This file cannot be edited", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(content.reason, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-        Button(onView, Modifier.testTag("editor_view")) { Text("Open in viewer") }
+        PrimaryPillButton("Open in viewer", onView, Modifier.testTag("editor_view"))
     }
 }
 
 @Composable
 private fun LeaveDialog(name: String, question: LeaveQuestion, viewModel: EditorViewModel) {
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = viewModel::stay,
-        title = { Text("Leave with unsaved changes?") },
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = colors.surfaceContainer,
+        title = { Text("Leave with unsaved changes?", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Text(
                 when {
@@ -381,20 +469,28 @@ private fun LeaveDialog(name: String, question: LeaveQuestion, viewModel: Editor
             )
         },
         confirmButton = {
-            TextButton({ viewModel.save(thenLeave = true) }, Modifier.testTag("leave_save")) { Text("Save") }
+            PrimaryPillButton("Save", { viewModel.save(thenLeave = true) }, Modifier.testTag("leave_save"))
         },
         dismissButton = {
-            FlowRow(horizontalArrangement = Arrangement.End) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (question.canDiscard) {
-                    TextButton(viewModel::discard, Modifier.testTag("leave_discard")) {
-                        Text("Discard", color = MaterialTheme.colorScheme.error)
+                    TextButton(
+                        onClick = viewModel::discard,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("leave_discard"),
+                    ) {
+                        Text("Discard", color = colors.error)
                     }
                 }
                 if (question.canKeep) {
-                    TextButton(viewModel::keepDraft, Modifier.testTag("leave_keep")) { Text("Keep draft") }
+                    TonalPillButton("Keep draft", viewModel::keepDraft, Modifier.testTag("leave_keep"))
                 }
             }
         },
-        modifier = Modifier.testTag("leave_dialog"),
+        modifier = Modifier
+            .border(1.dp, colors.outline, MaterialTheme.shapes.extraLarge)
+            .testTag("leave_dialog"),
     )
 }
