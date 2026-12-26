@@ -1,5 +1,6 @@
 package me.azraftaohid.miniclient.ui.browse
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -11,8 +12,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,8 @@ import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.transfers.ExistingName
 import me.azraftaohid.miniclient.transfers.TransferEngine
 import me.azraftaohid.miniclient.transfers.UploadSources
+import me.azraftaohid.miniclient.ui.common.TonalPillButton
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 /** @property name null if the app that owns the file does not tell */
 internal data class ChosenFile(val uri: String, val name: String?)
@@ -114,12 +117,25 @@ private fun ExistingNameDialog(
 ) {
     val count = question.files.size
     var isForAll by rememberSaveable { mutableStateOf(true) }
+    val colors = MaterialTheme.colorScheme
+    val palette = MiniClientTheme.palette
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (count == 1) "File already exists" else "$count files already exist") },
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = colors.surfaceContainer,
+        title = {
+            Text(
+                if (count == 1) "File already exists" else "$count files already exist",
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("This folder already has \"${question.files.first().name}\". What should happen to the new file?")
+                Text(
+                    "This folder already has \"${question.files.first().name}\". What should happen to the new file?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
                 if (count > 1) {
                     Row(
                         Modifier
@@ -131,19 +147,31 @@ private fun ExistingNameDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(isForAll, onCheckedChange = null)
-                        Text("Apply to all ($count conflicts)")
+                        Text("Apply to all ($count conflicts)", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
         },
         confirmButton = {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 val answer = { choice: ExistingName -> onAnswer(choice, isForAll || count == 1) }
-                TextButton({ answer(ExistingName.SKIP) }, Modifier.testTag("clash_skip")) { Text("Skip") }
-                TextButton({ answer(ExistingName.REPLACE) }, Modifier.testTag("clash_replace")) { Text("Replace") }
-                TextButton({ answer(ExistingName.KEEP_BOTH) }, Modifier.testTag("clash_keep_both")) { Text("Keep both") }
+                TonalPillButton("Skip", { answer(ExistingName.SKIP) }, Modifier.testTag("clash_skip"))
+                TonalPillButton("Replace", { answer(ExistingName.REPLACE) }, Modifier.testTag("clash_replace"))
+                TonalPillButton(
+                    text = "Keep both",
+                    onClick = { answer(ExistingName.KEEP_BOTH) },
+                    modifier = Modifier.testTag("clash_keep_both"),
+                    containerColor = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                    borderColor = palette.primaryBorder,
+                )
             }
         },
-        modifier = Modifier.testTag("clash_dialog"),
+        modifier = Modifier
+            .border(1.dp, colors.outline, MaterialTheme.shapes.extraLarge)
+            .testTag("clash_dialog"),
     )
 }

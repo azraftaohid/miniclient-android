@@ -6,10 +6,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -17,21 +14,36 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.files.RemotePage
+import me.azraftaohid.miniclient.ui.common.ExpressiveCard
+import me.azraftaohid.miniclient.ui.common.PrimaryPillButton
+import me.azraftaohid.miniclient.ui.common.StatusPill
+import me.azraftaohid.miniclient.ui.common.TonalPillButton
 import me.azraftaohid.miniclient.ui.common.rememberBrowser
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 /** Explains why there is no list of files (`OD-14`). */
 @Composable
 internal fun WebsiteCard(website: RemotePage.Website, onDownload: () -> Unit) {
     val openInBrowser = rememberBrowser()
-    ModeCard("Website", "website_card") {
+    val colors = MaterialTheme.colorScheme
+    ModeCard("website_card") {
+        StatusPill(
+            text = "WEBSITE ENDPOINT",
+            containerColor = colors.surfaceContainer,
+            contentColor = colors.onSurfaceVariant,
+            borderColor = colors.outline,
+        )
         Text(
             "The server shows its own web page here instead of a list of files.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = colors.onSurfaceVariant,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = { openInBrowser(website.url) }) { Text("Open in browser") }
-            OutlinedButton(onDownload, Modifier.testTag("download_page")) { Text("Download page") }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PrimaryPillButton("Open in browser", onClick = { openInBrowser(website.url) })
+            TonalPillButton("Download page", onClick = onDownload, modifier = Modifier.testTag("download_page"))
         }
     }
 }
@@ -39,31 +51,41 @@ internal fun WebsiteCard(website: RemotePage.Website, onDownload: () -> Unit) {
 /** The server shares only this file, or its address leads to it (`PROT-04`). */
 @Composable
 internal fun SingleFileCard(file: RemotePage.SingleFile, onPreview: () -> Unit, onDownload: () -> Unit) {
-    ModeCard("Single file", "single_file_card") {
-        Text(file.name, style = MaterialTheme.typography.titleSmall)
+    val colors = MaterialTheme.colorScheme
+    val palette = MiniClientTheme.palette
+    ModeCard("single_file_card") {
+        StatusPill(
+            text = "SINGLE FILE SERVER",
+            containerColor = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer,
+            borderColor = palette.primaryBorder,
+        )
+        Text(file.name, style = MaterialTheme.typography.titleLarge)
         Text(
             listOfNotNull(file.size?.let(FileTypes::formatBytes), FileTypes.mimeType(file.name, file.contentType))
                 .joinToString(" • "),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = colors.onSurfaceVariant,
         )
         Text(
             "This address leads to one file and not to a folder.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = colors.onSurfaceVariant,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onPreview, Modifier.testTag("single_file_preview")) { Text("Preview") }
-            OutlinedButton(onDownload, Modifier.testTag("single_file_download")) { Text("Download") }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PrimaryPillButton("Preview", onClick = onPreview, modifier = Modifier.testTag("single_file_preview"))
+            TonalPillButton("Download", onClick = onDownload, modifier = Modifier.testTag("single_file_download"))
         }
     }
 }
 
 @Composable
-private fun ModeCard(title: String, tag: String, content: @Composable ColumnScope.() -> Unit) {
-    ElevatedCard(Modifier.fillMaxWidth().padding(16.dp).testTag(tag), shape = MaterialTheme.shapes.large) {
+private fun ModeCard(tag: String, content: @Composable ColumnScope.() -> Unit) {
+    ExpressiveCard(Modifier.fillMaxWidth().padding(16.dp).testTag(tag)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
     }

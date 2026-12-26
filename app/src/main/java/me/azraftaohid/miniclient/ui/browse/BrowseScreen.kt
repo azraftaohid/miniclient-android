@@ -1,23 +1,33 @@
 package me.azraftaohid.miniclient.ui.browse
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -33,7 +43,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
@@ -44,10 +56,12 @@ import me.azraftaohid.miniclient.files.RemoteEntry
 import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
+import me.azraftaohid.miniclient.ui.common.groupPositionOf
 import me.azraftaohid.miniclient.ui.common.rememberCopier
 import me.azraftaohid.miniclient.ui.common.rememberDownloadNotice
 import me.azraftaohid.miniclient.ui.editor.EditorLaunchDialogs
 import me.azraftaohid.miniclient.ui.servers.ConnectionQuestion
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 /**
  * What the folder screen can open.
@@ -171,7 +185,11 @@ private fun Content(
             }
         }
         if (state.isLoading && !state.isRefreshing) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().testTag("browse_loading"))
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().testTag("browse_loading"),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
         }
     }
 }
@@ -202,14 +220,19 @@ private fun FolderList(
             // Leaves room for the button, so that it does not hide the last item's menu.
             bottom = if (folder.hasActions) 88.dp else 16.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         val permissions = folder.permissions()
-        if (permissions.isNotEmpty()) item(contentType = "permissions") { Permissions(permissions) }
-        items(entries, key = { it.name }, contentType = { "entry" }) { entry ->
+        if (permissions.isNotEmpty()) {
+            item(contentType = "permissions") {
+                Permissions(permissions, Modifier.padding(bottom = 12.dp))
+            }
+        }
+        itemsIndexed(entries, key = { _, entry -> entry.name }, contentType = { _, _ -> "entry" }) { index, entry ->
             val path = folder.path.child(entry.name)
             EntryRow(
-                entry,
+                entry = entry,
+                position = groupPositionOf(index, entries.size),
                 size = if (entry.isFolder) state.folderSizes[entry.name] else entry.size,
                 onClick = { if (entry.isFolder) navigation.openFolder(path) else navigation.openFile(path) },
                 onCopyLink = { copy("Link", entry.link) },
@@ -231,7 +254,9 @@ private fun FolderList(
         state.readme?.let { readme ->
             // The key keeps the page while the filter changes the items above it (`VIEW-02`). No name has a slash.
             item(key = "readme:/${readme.path.encode()}", contentType = "readme") {
-                ReadmeCard(readme, navigation.openFile, navigation.openFolder)
+                Box(Modifier.padding(top = 12.dp)) {
+                    ReadmeCard(readme, navigation.openFile, navigation.openFolder)
+                }
             }
         }
     }
@@ -239,24 +264,48 @@ private fun FolderList(
 
 private fun isText(name: String) = FileTypes.viewerKind(name) in setOf(ViewerKind.TEXT, ViewerKind.MARKDOWN)
 
+private data class FolderPermission(val label: String, val icon: ImageVector)
+
 /** What the server allows in this folder. */
-private fun RemotePage.Folder.permissions(): List<String> = listOfNotNull(
-    "Upload".takeIf { canUpload },
-    "New folder".takeIf { canCreateFolder },
-    "Delete".takeIf { canDelete },
-    "Archives".takeIf { archiveFormats.isNotEmpty() },
+private fun RemotePage.Folder.permissions(): List<FolderPermission> = listOfNotNull(
+    FolderPermission("Upload", Icons.Filled.UploadFile).takeIf { canUpload },
+    FolderPermission("New folder", Icons.Filled.CreateNewFolder).takeIf { canCreateFolder },
+    FolderPermission("Delete", Icons.Filled.DeleteOutline).takeIf { canDelete },
+    FolderPermission("Archives", Icons.Filled.FolderZip).takeIf { archiveFormats.isNotEmpty() },
 )
 
 @Composable
-private fun Permissions(labels: List<String>) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        labels.forEach { label ->
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.extraSmall) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                )
+private fun Permissions(permissions: List<FolderPermission>, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val palette = MiniClientTheme.palette
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        permissions.forEach { permission ->
+            Surface(
+                shape = CircleShape,
+                color = colors.surfaceContainer,
+                border = BorderStroke(1.dp, colors.outline),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        permission.icon,
+                        contentDescription = null,
+                        tint = palette.fileIcon,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        permission.label,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = colors.onSurface,
+                    )
+                }
             }
         }
     }

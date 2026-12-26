@@ -23,10 +23,8 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import me.azraftaohid.miniclient.core.FileTypes
 import me.azraftaohid.miniclient.core.ViewerKind
 import me.azraftaohid.miniclient.files.RemoteEntry
+import me.azraftaohid.miniclient.ui.common.GroupPosition
+import me.azraftaohid.miniclient.ui.common.GroupedSheetItem
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 /**
  * @param size null if it is not known
@@ -58,6 +58,7 @@ import me.azraftaohid.miniclient.files.RemoteEntry
 @Composable
 internal fun EntryRow(
     entry: RemoteEntry,
+    position: GroupPosition,
     size: String?,
     onClick: () -> Unit,
     onCopyLink: () -> Unit,
@@ -66,13 +67,18 @@ internal fun EntryRow(
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    ElevatedCard(modifier.fillMaxWidth().testTag("entry_${entry.name}"), shape = MaterialTheme.shapes.medium) {
+    GroupedSheetItem(
+        position = position,
+        dividerIndentStart = 62.dp,
+        dividerIndentEnd = 14.dp,
+        modifier = modifier.fillMaxWidth().testTag("entry_${entry.name}"),
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clickable(onClickLabel = "Open", onClick = onClick)
-                .heightIn(min = 64.dp)
-                .padding(start = 14.dp, top = 11.dp, end = 6.dp, bottom = 11.dp),
+                .heightIn(min = 56.dp)
+                .padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -80,10 +86,10 @@ internal fun EntryRow(
             KindIcon(kind)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Name(entry)
-                val facts = listOfNotNull(size, entry.modified, entry.symlinkTarget?.let { "→ $it" })
+                val facts = listOfNotNull(size, entry.modified, entry.symlinkTarget?.let { "-> $it" })
                 if (facts.isNotEmpty()) {
                     Text(
-                        facts.joinToString(" • "),
+                        facts.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -105,11 +111,17 @@ private fun EntryMenu(
     onDelete: (() -> Unit)?,
 ) {
     var isOpen by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
     Box {
         IconButton({ isOpen = true }, Modifier.testTag("menu_$name")) {
             Icon(Icons.Filled.MoreVert, contentDescription = "Actions for $name")
         }
-        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+        DropdownMenu(
+            expanded = isOpen,
+            onDismissRequest = { isOpen = false },
+            shape = MaterialTheme.shapes.medium,
+            containerColor = colors.surfaceContainer,
+        ) {
             if (onEdit != null) {
                 DropdownMenuItem(
                     text = { Text("Edit") },
@@ -142,9 +154,9 @@ private fun EntryMenu(
             )
             if (onDelete != null) {
                 DropdownMenuItem(
-                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                    text = { Text("Delete", color = colors.error) },
                     leadingIcon = {
-                        Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Icon(Icons.Filled.Delete, contentDescription = null, tint = colors.error)
                     },
                     onClick = {
                         isOpen = false
@@ -171,7 +183,7 @@ private fun Name(entry: RemoteEntry) {
             Icon(
                 Icons.Filled.Link,
                 contentDescription = "Symlink",
-                tint = MaterialTheme.colorScheme.secondary,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(14.dp),
             )
         }
@@ -181,20 +193,14 @@ private fun Name(entry: RemoteEntry) {
 /** @param kind null for folders */
 @Composable
 private fun KindIcon(kind: ViewerKind?) {
-    val (container, content) = MaterialTheme.colorScheme.colorsFor(kind)
+    val palette = MiniClientTheme.palette
+    val container = if (kind == null) palette.folderContainer else palette.fileContainer
+    val content = if (kind == null) palette.folderIcon else palette.fileIcon
     Surface(shape = MaterialTheme.shapes.small, color = container, contentColor = content) {
-        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-            Icon(kind.icon, contentDescription = if (kind == null) "Folder" else "File", Modifier.size(22.dp))
+        Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+            Icon(kind.icon, contentDescription = if (kind == null) "Folder" else "File", Modifier.size(19.dp))
         }
     }
-}
-
-private fun ColorScheme.colorsFor(kind: ViewerKind?): Pair<Color, Color> = when (kind) {
-    null -> primaryContainer to onPrimaryContainer
-    ViewerKind.MARKDOWN, ViewerKind.TEXT -> secondaryContainer to onSecondaryContainer
-    ViewerKind.IMAGE, ViewerKind.MEDIA -> tertiaryContainer to onTertiaryContainer
-    ViewerKind.PDF -> errorContainer to onErrorContainer
-    ViewerKind.OTHER -> surfaceVariant to onSurfaceVariant
 }
 
 private val ViewerKind?.icon: ImageVector

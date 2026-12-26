@@ -1,17 +1,18 @@
 package me.azraftaohid.miniclient.ui.browse
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -31,9 +32,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,14 +62,25 @@ import me.azraftaohid.miniclient.core.SortField
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.ui.common.label
 import me.azraftaohid.miniclient.ui.common.labelFor
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BrowseTopBar(state: BrowseState, viewModel: BrowseViewModel, onOpenAncestor: (RemotePath) -> Unit) {
+    val colors = MaterialTheme.colorScheme
     TopAppBar(
         windowInsets = WindowInsets(0, 0, 0, 0),
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = colors.background,
+            scrolledContainerColor = colors.background,
+        ),
         title = {
-            Text(state.server?.name ?: "Browse", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                state.server?.name ?: "Browse",
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         },
         navigationIcon = {
             state.path?.parent?.let { parent ->
@@ -79,7 +93,20 @@ internal fun BrowseTopBar(state: BrowseState, viewModel: BrowseViewModel, onOpen
             if (!state.isClosed) {
                 IconButton(viewModel::toggleFilter, Modifier.testTag("filter_toggle")) {
                     val label = if (state.filter == null) "Filter this folder" else "Close the filter"
-                    Icon(Icons.Filled.Search, contentDescription = label)
+                    if (state.filter != null) {
+                        Surface(
+                            modifier = Modifier.size(36.dp),
+                            shape = CircleShape,
+                            color = colors.primaryContainer,
+                            contentColor = colors.primary,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.Search, contentDescription = label, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    } else {
+                        Icon(Icons.Filled.Search, contentDescription = label)
+                    }
                 }
                 state.sorting?.let { SortMenu(it, viewModel::setSorting) }
                 IconButton(viewModel::refresh, Modifier.testTag("browse_refresh")) {
@@ -93,13 +120,18 @@ internal fun BrowseTopBar(state: BrowseState, viewModel: BrowseViewModel, onOpen
 @Composable
 private fun SortMenu(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit) {
     var isOpen by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
 
     @Composable
     fun Option(text: String, isSelected: Boolean, tag: String, change: (Sorting) -> Sorting) {
         DropdownMenuItem(
             text = { Text(text) },
             leadingIcon = {
-                Box(Modifier.size(24.dp)) { if (isSelected) Icon(Icons.Filled.Check, contentDescription = null) }
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    if (isSelected) {
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = colors.primary)
+                    }
+                }
             },
             onClick = {
                 isOpen = false
@@ -113,11 +145,16 @@ private fun SortMenu(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit)
         IconButton({ isOpen = true }, Modifier.testTag("sort_button")) {
             Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort")
         }
-        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+        DropdownMenu(
+            expanded = isOpen,
+            onDismissRequest = { isOpen = false },
+            shape = MaterialTheme.shapes.medium,
+            containerColor = colors.surfaceContainer,
+        ) {
             SortField.entries.forEach { field ->
                 Option(field.label, field == sorting.field, "sort_${field.name.lowercase()}") { it.copy(field = field) }
             }
-            HorizontalDivider()
+            HorizontalDivider(color = colors.outlineVariant)
             SortDirection.entries.forEach { direction ->
                 val name = if (direction == SortDirection.ASC) "Ascending" else "Descending"
                 Option(
@@ -126,7 +163,7 @@ private fun SortMenu(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit)
                     "order_${direction.name.lowercase()}",
                 ) { it.copy(direction = direction) }
             }
-            HorizontalDivider()
+            HorizontalDivider(color = colors.outlineVariant)
             Option("Folders first", sorting.foldersFirst, "sort_folders_first") {
                 it.copy(foldersFirst = !sorting.foldersFirst)
             }
@@ -139,6 +176,7 @@ private fun SortMenu(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit)
 internal fun FilterBar(filter: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val colors = MaterialTheme.colorScheme
     // Coming back to a folder that is still filtered should not open the keyboard.
     LaunchedEffect(Unit) { if (filter.isEmpty()) focus.requestFocus() }
     OutlinedTextField(
@@ -146,6 +184,14 @@ internal fun FilterBar(filter: String, onChange: (String) -> Unit, modifier: Mod
         onValueChange = onChange,
         placeholder = { Text("Filter this folder") },
         singleLine = true,
+        shape = CircleShape,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = colors.primary,
+            unfocusedBorderColor = colors.outline,
+            focusedContainerColor = colors.surfaceContainerLow,
+            unfocusedContainerColor = colors.surfaceContainerLow,
+        ),
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = colors.primary) },
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         trailingIcon = {
@@ -187,28 +233,33 @@ internal fun Breadcrumbs(path: RemotePath, onOpen: (RemotePath) -> Unit, modifie
 @Composable
 private fun Crumb(target: RemotePath, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val palette = MiniClientTheme.palette
+    val isCurrent = onClick == null
     Box(
-        modifier
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
+            modifier = Modifier.heightIn(min = 30.dp),
             shape = MaterialTheme.shapes.small,
-            color = if (onClick != null) colors.surfaceVariant else colors.primaryContainer,
+            color = if (isCurrent) colors.primaryContainer else colors.surfaceContainer,
+            contentColor = if (isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
+            border = BorderStroke(1.dp, if (isCurrent) palette.primaryBorder else colors.outlineVariant),
         ) {
-            Column(
-                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.Center,
+            Box(
+                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 val name = target.name
                 if (name == null) {
-                    Icon(Icons.Filled.Home, contentDescription = "Top folder", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Home, contentDescription = "Top folder", modifier = Modifier.size(16.dp))
                 } else {
                     Text(
                         name,
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (onClick != null) FontWeight.Medium else FontWeight.Bold,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                     )
                 }
