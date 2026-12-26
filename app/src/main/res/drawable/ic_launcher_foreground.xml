@@ -1,8 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_miniserve_fg"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Folder back tab (onPrimaryContainer) -->
+    <path
+        android:fillColor="#F2CA74"
+        android:pathData="M31,39.9Q31,35.5 35.4,35.5L45.16,35.5Q48.5,35.5 50.75,37.98L51.25,38.53Q53.5,41 56.84,41L72.6,41Q77,41 77,45.4L77,68.1Q77,72.5 72.6,72.5L35.4,72.5Q31,72.5 31,68.1Z" />
+    <!-- Folder front body (primary) -->
+    <path
+        android:fillColor="#E6B450"
+        android:pathData="M35.4,43H72.6A4.4,4.4 0 0,1 77,47.4V68.1A4.4,4.4 0 0,1 72.6,72.5H35.4A4.4,4.4 0 0,1 31,68.1V47.4A4.4,4.4 0 0,1 35.4,43Z" />
+    <!-- Subtle debossed M monogram (onPrimary) -->
+    <path
+        android:pathData="M45,64.5L45,51.5L54,59.5L63,51.5L63,64.5"
+        android:strokeWidth="3.8"
+        android:strokeColor="#1C1404"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

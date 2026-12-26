@@ -1,41 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The outline of ic_miniserve_fg.jpg in one color, for themed icons. The group gives it the same size and
-     place as in ic_launcher_foreground.xml: 1024 pixels become 66dp in the middle of 108dp. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="0.064453125"
-        android:scaleY="0.064453125"
-        android:translateX="21"
-        android:translateY="21">
-        <!-- Arrows up and down -->
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M261,286L355,412H293V645L231,742V412H181Z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M793,273V598H843L765,725L669,598H731V352Z" />
-        <!-- The letter M -->
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M270,257H390L512,385L634,257H774L623,443H519L493,412H387Z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M316,436H366V768H242L316,652Z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M708,382V575H658V443Z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M658,638L767,768H658Z" />
-        <!-- Folder -->
-        <path
-            android:pathData="M412,446H479L505,477H613Q624,477 624,488V610Q624,621 613,621H412Q400,621 400,610V458Q400,446 412,446Z"
-            android:strokeWidth="20"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeLineJoin="round" />
-    </group>
+    <!-- Unified Gold Folio folder silhouette with the M monogram punched out via evenOdd -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M35.4,35.5Q31,35.5 31,39.9L31,68.1Q31,72.5 35.4,72.5L72.6,72.5Q77,72.5 77,68.1L77,45.4Q77,41 72.6,41L56.84,41Q53.5,41 51.25,38.53L50.75,37.98Q48.5,35.5 45.16,35.5ZM45,49.6C44.74,49.6 44.47,49.65 44.22,49.77C43.54,50.07 43.1,50.75 43.1,51.5L43.1,64.5C43.1,65.55 43.95,66.4 45,66.4C46.05,66.4 46.9,65.55 46.9,64.5L46.9,55.73L52.74,60.92C53.1,61.24 53.55,61.4 54,61.4C54.45,61.4 54.9,61.24 55.26,60.92L61.1,55.73L61.1,64.5C61.1,65.55 61.95,66.4 63,66.4C64.05,66.4 64.9,65.55 64.9,64.5L64.9,51.5C64.9,50.75 64.46,50.07 63.78,49.77C63.53,49.65 63.26,49.6 63,49.6C62.54,49.6 62.09,49.76 61.74,50.08L54,56.96L46.26,50.08C45.91,49.76 45.46,49.6 45,49.6Z" />
 </vector>
