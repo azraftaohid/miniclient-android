@@ -25,7 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
@@ -342,34 +342,39 @@ private fun Buttons(content: @Composable () -> Unit) {
 private fun DirectionIcon(isDownload: Boolean, state: TransferState) {
     val colors = MaterialTheme.colorScheme
     val palette = MiniClientTheme.palette
-    val containerColor = when {
-        state == TransferState.COMPLETED -> colors.tertiaryContainer
-        state == TransferState.FAILED -> colors.errorContainer
-        else -> colors.surfaceContainer
-    }
-    val contentColor = when {
-        state == TransferState.COMPLETED -> colors.tertiary
-        state == TransferState.FAILED -> colors.error
-        state.isActive -> colors.primary
-        else -> palette.fileIcon
-    }
-    val icon = when (state) {
-        TransferState.COMPLETED -> Icons.Filled.Check
-        TransferState.FAILED -> Icons.Filled.Warning
-        else -> if (isDownload) Icons.Filled.Download else Icons.Filled.Upload
-    }
     val description = when (state) {
         TransferState.COMPLETED -> if (isDownload) "Completed download" else "Completed upload"
         TransferState.FAILED -> if (isDownload) "Failed download" else "Failed upload"
         else -> if (isDownload) "Download" else "Upload"
     }
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = containerColor,
-        contentColor = contentColor,
-    ) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp))
+    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+        when (state) {
+            TransferState.COMPLETED -> Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = description,
+                tint = colors.tertiary,
+                modifier = Modifier.size(28.dp),
+            )
+            TransferState.FAILED -> Icon(
+                Icons.Filled.Warning,
+                contentDescription = description,
+                tint = colors.error,
+                modifier = Modifier.size(26.dp),
+            )
+            else -> Surface(
+                modifier = Modifier.size(38.dp),
+                shape = CircleShape,
+                color = if (state.isActive) colors.primaryContainer else colors.surfaceContainer,
+                contentColor = if (state.isActive) colors.primary else palette.fileIcon,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        if (isDownload) Icons.Filled.Download else Icons.Filled.Upload,
+                        contentDescription = description,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
     }
 }

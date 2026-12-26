@@ -82,9 +82,7 @@ private val SquirrelLightColorScheme = lightColorScheme(
 
 @Immutable
 data class MiniClientPalette(
-    val folderContainer: Color,
     val folderIcon: Color,
-    val fileContainer: Color,
     val fileIcon: Color,
     val primaryBorder: Color,
     val verifiedBorder: Color,
@@ -93,20 +91,16 @@ data class MiniClientPalette(
 )
 
 private val AyuDarkPalette = MiniClientPalette(
-    folderContainer = AyuPrimaryContainer,
     folderIcon = AyuPrimary,
-    fileContainer = AyuSurfaceContainer,
     fileIcon = AyuFileIcon,
     primaryBorder = AyuPrimaryBorder,
     verifiedBorder = AyuVerifiedBorder,
     errorBorder = AyuErrorBorder,
-    navActiveContainer = AyuSurfaceHigh,
+    navActiveContainer = AyuPrimaryContainer,
 )
 
 private val SquirrelLightPalette = MiniClientPalette(
-    folderContainer = SquirrelSecondaryContainer,
     folderIcon = SquirrelSecondary,
-    fileContainer = SquirrelSurfaceContainer,
     fileIcon = SquirrelFileIcon,
     primaryBorder = SquirrelPrimaryBorder,
     verifiedBorder = SquirrelVerifiedBorder,

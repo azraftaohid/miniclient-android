@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +64,7 @@ internal fun ReadmeCard(readme: Readme, onOpenFile: (RemotePath) -> Unit, onOpen
 
     val colors = MaterialTheme.colorScheme
     val palette = MiniClientTheme.palette
+    val isDark = colors.background.luminance() < 0.5f
     ExpressiveCard(
         modifier = Modifier.fillMaxWidth().testTag("readme_card"),
         shape = RoundedCornerShape(22.dp),
@@ -78,7 +80,7 @@ internal fun ReadmeCard(readme: Readme, onOpenFile: (RemotePath) -> Unit, onOpen
                     Icons.Filled.Description,
                     contentDescription = null,
                     tint = palette.fileIcon,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
                 Text(
                     readme.path.name.orEmpty(),
@@ -92,7 +94,7 @@ internal fun ReadmeCard(readme: Readme, onOpenFile: (RemotePath) -> Unit, onOpen
                     text = "Open README",
                     onClick = { onOpenFile(readme.path) },
                     containerColor = colors.surfaceContainer,
-                    contentColor = colors.primary,
+                    contentColor = if (isDark) colors.onPrimaryContainer else colors.primary,
                     borderColor = colors.outline,
                     modifier = Modifier.testTag("readme_open"),
                 )

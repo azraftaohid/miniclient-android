@@ -21,15 +21,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.azraftaohid.miniclient.R
 import me.azraftaohid.miniclient.core.Scheme
+import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.ui.common.CompactPillButton
 import me.azraftaohid.miniclient.ui.common.ExpressiveCard
@@ -177,11 +177,11 @@ private fun ServerCard(
         borderColor = if (failure != null) palette.errorBorder else colors.outlineVariant,
         modifier = Modifier.fillMaxWidth().semantics { onClick(label = "Open", action = null) }.testTag("server_card"),
     ) {
-        Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 6.dp, bottom = 12.dp)) {
+        Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 6.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ServerIcon(server)
+                ServerIcon(server, failure)
                 Column(
-                    Modifier.weight(1f).padding(start = 12.dp),
+                    Modifier.weight(1f).padding(start = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     OneLine(server.name, MaterialTheme.typography.titleMedium)
@@ -202,7 +202,7 @@ private fun ServerCard(
                     icon = Icons.Filled.Delete,
                 )
             }
-            ServerPills(server, Modifier.padding(start = 52.dp, top = 6.dp, end = 8.dp))
+            ServerPills(server, Modifier.padding(start = 38.dp, top = 6.dp, end = 8.dp))
             if (isConnecting) {
                 Row(
                     Modifier.padding(top = 8.dp, end = 8.dp),
@@ -231,7 +231,7 @@ private fun ServerCard(
 }
 
 @Composable
-private fun ServerIcon(server: ServerProfile) {
+private fun ServerIcon(server: ServerProfile, failure: ConnectionFailure?) {
     val colors = MaterialTheme.colorScheme
     val palette = MiniClientTheme.palette
     val (icon, tint) = when {
@@ -239,19 +239,12 @@ private fun ServerIcon(server: ServerProfile) {
             Icons.Filled.VerifiedUser to colors.tertiary
         server.address.scheme == Scheme.HTTPS ->
             Icons.Filled.Lock to colors.tertiary
+        failure?.error is ServerError.NowUsesHttps ->
+            Icons.Filled.Lock to palette.fileIcon
         else ->
-            Icons.Filled.CloudQueue to palette.fileIcon
+            Icons.Filled.Dns to palette.fileIcon
     }
-    Surface(
-        modifier = Modifier.size(40.dp),
-        shape = MaterialTheme.shapes.small,
-        color = colors.surfaceContainer,
-        contentColor = tint,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-        }
-    }
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
 }
 
 @Composable

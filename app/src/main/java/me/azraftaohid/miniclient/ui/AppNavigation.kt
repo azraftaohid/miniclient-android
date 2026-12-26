@@ -1,9 +1,6 @@
 package me.azraftaohid.miniclient.ui
 
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -11,37 +8,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.exclude
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudQueue
-import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,15 +39,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -151,8 +136,8 @@ data object SettingsRoute : Route
 data object LicensesRoute : Route
 
 private enum class Tab(val label: String, val icon: ImageVector, val route: Route, val tag: String) {
-    SERVERS("Servers", Icons.Filled.CloudQueue, ServersRoute, "nav_servers"),
-    BROWSE("Browse", Icons.Filled.FolderOpen, BrowseRoute(), "nav_browse"),
+    SERVERS("Servers", Icons.Filled.Dns, ServersRoute, "nav_servers"),
+    BROWSE("Browse", Icons.Filled.Folder, BrowseRoute(), "nav_browse"),
     TRANSFERS("Transfers", Icons.Filled.SwapVert, TransfersRoute, "nav_transfers"),
     SETTINGS("Settings", Icons.Filled.Settings, SettingsRoute, "nav_settings"),
 }
@@ -204,10 +189,10 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
             containerColor = MaterialTheme.colorScheme.background,
             // The keyboard only covers the content, not the bar.
             contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
-            bottomBar = { if (!useRail) FloatingNavDock(selected, unfinished, select) },
+            bottomBar = { if (!useRail) TabBar(selected, unfinished, select) },
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                if (useRail) FloatingNavRail(selected, unfinished, select)
+                if (useRail) TabRail(selected, unfinished, select)
                 Box(Modifier.weight(1f).fillMaxSize().imePadding()) {
                     Screens(navController, graph, startServerId, scrollToTop)
                 }
@@ -386,7 +371,7 @@ private fun NavHostController.returnToTop(scrollToTop: MutableSharedFlow<Unit>) 
 
 /** @param unfinished how many transfers are running or waiting */
 @Composable
-private fun TabIcon(tab: Tab, selected: Boolean, unfinished: Int) {
+private fun TabIcon(tab: Tab, unfinished: Int) {
     val colors = MaterialTheme.colorScheme
     BadgedBox(
         badge = {
@@ -404,145 +389,86 @@ private fun TabIcon(tab: Tab, selected: Boolean, unfinished: Int) {
         },
     ) {
         // The label below says the same.
-        Icon(
-            tab.icon,
-            contentDescription = null,
-            tint = if (selected) colors.primary else colors.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
+        Icon(tab.icon, contentDescription = null)
     }
 }
 
 /** With a large font, a label can be wider than its tab. It would then break inside the word. */
 @Composable
 private fun TabLabel(tab: Tab, selected: Boolean) {
-    val colors = MaterialTheme.colorScheme
     Text(
         text = tab.label,
         fontFamily = UiFontFamily,
         fontSize = 11.sp,
         lineHeight = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        color = if (selected) colors.onSurface else colors.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
 }
 
 @Composable
-private fun FloatingNavDock(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
+private fun TabBar(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val palette = MiniClientTheme.palette
-    val isDark = colors.background.luminance() < 0.5f
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(
-            modifier = Modifier
-                .widthIn(max = 460.dp)
-                .fillMaxWidth()
-                .heightIn(min = 60.dp)
-                .testTag("nav_bar"),
-            shape = CircleShape,
-            color = colors.surfaceContainer,
-            border = BorderStroke(1.dp, colors.outline),
-            shadowElevation = if (isDark) 6.dp else 4.dp,
+    val itemColors = NavigationBarItemDefaults.colors(
+        indicatorColor = palette.navActiveContainer,
+        selectedIconColor = colors.primary,
+        selectedTextColor = colors.onPrimaryContainer,
+        unselectedIconColor = colors.onSurfaceVariant,
+        unselectedTextColor = colors.onSurfaceVariant,
+    )
+    Column {
+        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
+        NavigationBar(
+            modifier = Modifier.testTag("nav_bar"),
+            containerColor = colors.surfaceContainerLow,
             tonalElevation = 0.dp,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                    .selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Tab.entries.forEach { tab ->
-                    val isSelected = tab == selected
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .sizeIn(minWidth = 48.dp, minHeight = 52.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) palette.navActiveContainer else Color.Transparent)
-                            .selectable(
-                                selected = isSelected,
-                                role = Role.Tab,
-                                onClick = { onSelect(tab) },
-                            )
-                            .testTag(tab.tag)
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            TabIcon(tab, isSelected, unfinished)
-                            TabLabel(tab, isSelected)
-                        }
-                    }
-                }
+            Tab.entries.forEach { tab ->
+                val isSelected = tab == selected
+                NavigationBarItem(
+                    selected = isSelected,
+                    onClick = { onSelect(tab) },
+                    icon = { TabIcon(tab, unfinished) },
+                    label = { TabLabel(tab, isSelected) },
+                    colors = itemColors,
+                    modifier = Modifier.testTag(tab.tag),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun FloatingNavRail(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
+private fun TabRail(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val palette = MiniClientTheme.palette
-    val railItemShape = RoundedCornerShape(20.dp)
-    Surface(
-        modifier = Modifier
-            .padding(10.dp)
-            .width(76.dp)
-            .fillMaxHeight()
-            .testTag("nav_rail"),
-        shape = RoundedCornerShape(26.dp),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 12.dp)
-                .selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    val itemColors = NavigationRailItemDefaults.colors(
+        indicatorColor = palette.navActiveContainer,
+        selectedIconColor = colors.primary,
+        selectedTextColor = colors.onPrimaryContainer,
+        unselectedIconColor = colors.onSurfaceVariant,
+        unselectedTextColor = colors.onSurfaceVariant,
+    )
+    Row {
+        NavigationRail(
+            modifier = Modifier.testTag("nav_rail"),
+            containerColor = colors.surfaceContainerLow,
+            windowInsets = WindowInsets(0, 0, 0, 0),
         ) {
             Tab.entries.forEach { tab ->
                 val isSelected = tab == selected
-                Box(
-                    modifier = Modifier
-                        .sizeIn(minWidth = 56.dp, minHeight = 56.dp)
-                        .fillMaxWidth()
-                        .clip(railItemShape)
-                        .background(if (isSelected) palette.navActiveContainer else Color.Transparent)
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.Tab,
-                            onClick = { onSelect(tab) },
-                        )
-                        .testTag(tab.tag)
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        TabIcon(tab, isSelected, unfinished)
-                        TabLabel(tab, isSelected)
-                    }
-                }
+                NavigationRailItem(
+                    selected = isSelected,
+                    onClick = { onSelect(tab) },
+                    icon = { TabIcon(tab, unfinished) },
+                    label = { TabLabel(tab, isSelected) },
+                    colors = itemColors,
+                    modifier = Modifier.testTag(tab.tag),
+                )
             }
         }
+        VerticalDivider(thickness = 1.dp, color = colors.outlineVariant)
     }
 }

@@ -28,7 +28,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,7 +68,7 @@ internal fun EntryRow(
 ) {
     GroupedSheetItem(
         position = position,
-        dividerIndentStart = 62.dp,
+        dividerIndentStart = 56.dp,
         dividerIndentEnd = 14.dp,
         modifier = modifier.fillMaxWidth().testTag("entry_${entry.name}"),
     ) {
@@ -77,9 +76,9 @@ internal fun EntryRow(
             Modifier
                 .fillMaxWidth()
                 .clickable(onClickLabel = "Open", onClick = onClick)
-                .heightIn(min = 56.dp)
-                .padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .heightIn(min = 54.dp)
+                .padding(start = 16.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val kind = remember(entry) { if (entry.isFolder) null else FileTypes.viewerKind(entry.name) }
@@ -194,13 +193,12 @@ private fun Name(entry: RemoteEntry) {
 @Composable
 private fun KindIcon(kind: ViewerKind?) {
     val palette = MiniClientTheme.palette
-    val container = if (kind == null) palette.folderContainer else palette.fileContainer
-    val content = if (kind == null) palette.folderIcon else palette.fileIcon
-    Surface(shape = MaterialTheme.shapes.small, color = container, contentColor = content) {
-        Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-            Icon(kind.icon, contentDescription = if (kind == null) "Folder" else "File", Modifier.size(19.dp))
-        }
-    }
+    Icon(
+        imageVector = kind.icon,
+        contentDescription = if (kind == null) "Folder" else "File",
+        tint = if (kind == null) palette.folderIcon else palette.fileIcon,
+        modifier = Modifier.size(24.dp),
+    )
 }
 
 private val ViewerKind?.icon: ImageVector

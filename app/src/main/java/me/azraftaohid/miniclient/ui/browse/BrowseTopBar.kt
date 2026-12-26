@@ -1,6 +1,5 @@
 package me.azraftaohid.miniclient.ui.browse
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -62,7 +61,6 @@ import me.azraftaohid.miniclient.core.SortField
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.ui.common.label
 import me.azraftaohid.miniclient.ui.common.labelFor
-import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -233,8 +231,8 @@ internal fun Breadcrumbs(path: RemotePath, onOpen: (RemotePath) -> Unit, modifie
 @Composable
 private fun Crumb(target: RemotePath, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val palette = MiniClientTheme.palette
     val isCurrent = onClick == null
+    val name = target.name
     Box(
         modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -242,24 +240,22 @@ private fun Crumb(target: RemotePath, onClick: (() -> Unit)?, modifier: Modifier
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.heightIn(min = 30.dp),
-            shape = MaterialTheme.shapes.small,
-            color = if (isCurrent) colors.primaryContainer else colors.surfaceContainer,
-            contentColor = if (isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            border = BorderStroke(1.dp, if (isCurrent) palette.primaryBorder else colors.outlineVariant),
+            modifier = Modifier.heightIn(min = 32.dp),
+            shape = CircleShape,
+            color = if (isCurrent) colors.primary else colors.surfaceContainer,
+            contentColor = if (isCurrent) colors.onPrimary else colors.onSurfaceVariant,
         ) {
             Box(
-                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                Modifier.padding(horizontal = if (name == null) 10.dp else 14.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val name = target.name
                 if (name == null) {
-                    Icon(Icons.Filled.Home, contentDescription = "Top folder", modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Home, contentDescription = "Top folder", modifier = Modifier.size(18.dp))
                 } else {
                     Text(
                         name,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                     )
                 }
