@@ -13,19 +13,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +51,7 @@ import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.storage.StartupBehavior
 import me.azraftaohid.miniclient.storage.ThemeMode
+import me.azraftaohid.miniclient.ui.common.ExpressiveCard
 import me.azraftaohid.miniclient.ui.common.TabScreen
 import me.azraftaohid.miniclient.ui.common.label
 import me.azraftaohid.miniclient.ui.common.labelFor
@@ -74,11 +80,12 @@ private fun SettingsList(
     modifier: Modifier = Modifier,
 ) {
     val settings = state.settings
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("settings_list"),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 Section("Startup", "What opens when you start MiniClient.") {
@@ -86,7 +93,7 @@ private fun SettingsList(
                         StartupBehavior.entries, settings.startup, { it.label }, "startup", viewModel::setStartup,
                     )
                     if (settings.startup == StartupBehavior.SPECIFIC_SERVER) {
-                        HorizontalDivider()
+                        HorizontalDivider(color = dividerColor)
                         StartupServers(state.servers, settings.startupServerId, viewModel::setStartupServer)
                     }
                 }
@@ -104,7 +111,7 @@ private fun SettingsList(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     SortChoices(settings.sorting, viewModel::setSorting)
-                    HorizontalDivider()
+                    HorizontalDivider(color = dividerColor)
                     SwitchRow(
                         title = "Folders first",
                         text = "Show folders above files",
@@ -123,7 +130,7 @@ private fun SettingsList(
                         onChange = viewModel::setWordWrap,
                         tag = "word_wrap",
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(color = dividerColor)
                     SwitchRow(
                         title = "Line numbers",
                         text = "Show the number of each line next to the text",
@@ -148,11 +155,12 @@ private fun SortChoices(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Un
 
 @Composable
 private fun StartupServers(servers: List<ServerProfile>, selectedId: String?, onSelect: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
     if (servers.isEmpty()) {
         Text(
             "There are no saved servers yet. Add one in the Servers tab first.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = colors.onSurfaceVariant,
         )
     }
     servers.forEach { server ->
@@ -166,7 +174,14 @@ private fun StartupServers(servers: List<ServerProfile>, selectedId: String?, on
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RadioButton(isSelected, onClick = null)
+            RadioButton(
+                selected = isSelected,
+                onClick = null,
+                colors = RadioButtonDefaults.colors(
+                    selectedColor = colors.primary,
+                    unselectedColor = colors.onSurfaceVariant,
+                ),
+            )
             Column {
                 Text(
                     server.name,
@@ -177,7 +192,7 @@ private fun StartupServers(servers: List<ServerProfile>, selectedId: String?, on
                 Text(
                     server.address.url,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.onSurfaceVariant,
                     // With large text, one line has no room for the port.
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -189,7 +204,7 @@ private fun StartupServers(servers: List<ServerProfile>, selectedId: String?, on
 
 @Composable
 private fun Section(title: String, text: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+    ExpressiveCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (text != null) {
@@ -213,12 +228,29 @@ private fun <T : Enum<T>> Choices(
     tag: String,
     onSelect: (T) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
+            val isSelected = option == selected
             FilterChip(
-                selected = option == selected,
+                selected = isSelected,
                 onClick = { onSelect(option) },
                 label = { Text(label(option)) },
+                shape = CircleShape,
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.primaryContainer,
+                    selectedLabelColor = colors.onPrimaryContainer,
+                    containerColor = colors.background,
+                    labelColor = colors.onSurfaceVariant,
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isSelected,
+                    borderColor = colors.outline,
+                    selectedBorderColor = colors.primary,
+                    borderWidth = 1.dp,
+                    selectedBorderWidth = 1.dp,
+                ),
                 modifier = Modifier.testTag("${tag}_${option.name.lowercase()}"),
             )
         }
@@ -227,6 +259,7 @@ private fun <T : Enum<T>> Choices(
 
 @Composable
 private fun SwitchRow(title: String, text: String, isOn: Boolean, onChange: (Boolean) -> Unit, tag: String) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -241,10 +274,32 @@ private fun SwitchRow(title: String, text: String, isOn: Boolean, onChange: (Boo
             Text(
                 text,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
         }
-        Switch(isOn, onCheckedChange = null)
+        Switch(
+            checked = isOn,
+            onCheckedChange = null,
+            thumbContent = if (isOn) {
+                {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                    )
+                }
+            } else {
+                null
+            },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onPrimary,
+                checkedTrackColor = colors.primary,
+                checkedIconColor = colors.primary,
+                uncheckedThumbColor = colors.onSurfaceVariant,
+                uncheckedTrackColor = colors.surfaceContainerHigh,
+                uncheckedBorderColor = colors.outline,
+            ),
+        )
     }
 }
 

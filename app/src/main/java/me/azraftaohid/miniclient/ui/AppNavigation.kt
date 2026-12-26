@@ -1,17 +1,35 @@
 package me.azraftaohid.miniclient.ui
 
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.FolderOpen
@@ -20,11 +38,9 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,14 +49,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -73,6 +96,7 @@ import me.azraftaohid.miniclient.ui.settings.LicensesViewModel
 import me.azraftaohid.miniclient.ui.settings.SettingsScreen
 import me.azraftaohid.miniclient.ui.settings.SettingsViewModel
 import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
+import me.azraftaohid.miniclient.ui.theme.UiFontFamily
 import me.azraftaohid.miniclient.ui.transfers.TransfersScreen
 import me.azraftaohid.miniclient.ui.transfers.TransfersViewModel
 import me.azraftaohid.miniclient.ui.viewer.ViewerNavigation
@@ -177,12 +201,13 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
             // The keyboard only covers the content, not the bar.
             contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
-            bottomBar = { if (!useRail) TabBar(selected, unfinished, select) },
+            bottomBar = { if (!useRail) FloatingNavDock(selected, unfinished, select) },
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                if (useRail) TabRail(selected, unfinished, select)
+                if (useRail) FloatingNavRail(selected, unfinished, select)
                 Box(Modifier.weight(1f).fillMaxSize().imePadding()) {
                     Screens(navController, graph, startServerId, scrollToTop)
                 }
@@ -361,51 +386,163 @@ private fun NavHostController.returnToTop(scrollToTop: MutableSharedFlow<Unit>) 
 
 /** @param unfinished how many transfers are running or waiting */
 @Composable
-private fun TabIcon(tab: Tab, unfinished: Int) {
+private fun TabIcon(tab: Tab, selected: Boolean, unfinished: Int) {
+    val colors = MaterialTheme.colorScheme
     BadgedBox(
         badge = {
             if (tab == Tab.TRANSFERS && unfinished > 0) {
-                Badge(Modifier.testTag("transfers_badge").semantics { contentDescription = "$unfinished unfinished" }) {
+                Badge(
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
+                    modifier = Modifier.testTag("transfers_badge").semantics {
+                        contentDescription = "$unfinished unfinished"
+                    },
+                ) {
                     Text("$unfinished")
                 }
             }
         },
     ) {
         // The label below says the same.
-        Icon(tab.icon, contentDescription = null)
+        Icon(
+            tab.icon,
+            contentDescription = null,
+            tint = if (selected) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
 /** With a large font, a label can be wider than its tab. It would then break inside the word. */
 @Composable
-private fun TabLabel(tab: Tab) = Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun TabLabel(tab: Tab, selected: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        text = tab.label,
+        fontFamily = UiFontFamily,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
 
 @Composable
-private fun TabBar(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
-    NavigationBar(Modifier.testTag("nav_bar")) {
-        Tab.entries.forEach { tab ->
-            NavigationBarItem(
-                selected = tab == selected,
-                onClick = { onSelect(tab) },
-                icon = { TabIcon(tab, unfinished) },
-                label = { TabLabel(tab) },
-                modifier = Modifier.testTag(tab.tag),
-            )
+private fun FloatingNavDock(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val palette = MiniClientTheme.palette
+    val isDark = colors.background.luminance() < 0.5f
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .testTag("nav_bar"),
+            shape = CircleShape,
+            color = colors.surfaceContainer,
+            border = BorderStroke(1.dp, colors.outline),
+            shadowElevation = if (isDark) 6.dp else 4.dp,
+            tonalElevation = 0.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Tab.entries.forEach { tab ->
+                    val isSelected = tab == selected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .sizeIn(minWidth = 48.dp, minHeight = 52.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) palette.navActiveContainer else Color.Transparent)
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.Tab,
+                                onClick = { onSelect(tab) },
+                            )
+                            .testTag(tab.tag)
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            TabIcon(tab, isSelected, unfinished)
+                            TabLabel(tab, isSelected)
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun TabRail(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
-    NavigationRail(Modifier.testTag("nav_rail"), windowInsets = WindowInsets(0, 0, 0, 0)) {
-        Tab.entries.forEach { tab ->
-            NavigationRailItem(
-                selected = tab == selected,
-                onClick = { onSelect(tab) },
-                icon = { TabIcon(tab, unfinished) },
-                label = { TabLabel(tab) },
-                modifier = Modifier.testTag(tab.tag),
-            )
+private fun FloatingNavRail(selected: Tab?, unfinished: Int, onSelect: (Tab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val palette = MiniClientTheme.palette
+    val railItemShape = RoundedCornerShape(20.dp)
+    Surface(
+        modifier = Modifier
+            .padding(10.dp)
+            .width(76.dp)
+            .fillMaxHeight()
+            .testTag("nav_rail"),
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 12.dp)
+                .selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Tab.entries.forEach { tab ->
+                val isSelected = tab == selected
+                Box(
+                    modifier = Modifier
+                        .sizeIn(minWidth = 56.dp, minHeight = 56.dp)
+                        .fillMaxWidth()
+                        .clip(railItemShape)
+                        .background(if (isSelected) palette.navActiveContainer else Color.Transparent)
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.Tab,
+                            onClick = { onSelect(tab) },
+                        )
+                        .testTag(tab.tag)
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        TabIcon(tab, isSelected, unfinished)
+                        TabLabel(tab, isSelected)
+                    }
+                }
+            }
         }
     }
 }
