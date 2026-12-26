@@ -89,7 +89,6 @@ class LicenseListTest {
     @Test
     fun `every font has an entry with its version and copyright line`() {
         val fonts = File("src/main/res/font").listFiles().orEmpty()
-        assertTrue("No fonts", fonts.isNotEmpty())
         for (font in fonts) {
             // A font holds its names as UTF-16.
             val content = font.readBytes().toString(Charsets.ISO_8859_1)

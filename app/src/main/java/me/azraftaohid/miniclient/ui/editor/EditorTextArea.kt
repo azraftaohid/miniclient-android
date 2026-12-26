@@ -41,10 +41,10 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.first
-import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
+import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 internal val editorStyle = TextStyle(
-    fontFamily = JetBrainsMonoFontFamily,
+    fontFamily = MonoFontFamily,
     fontSize = 14.sp,
     lineHeight = 22.sp,
     // Otherwise the first line would be lower than the others.

@@ -24,6 +24,8 @@ data class ServerProfile(
     val createdAt: Long,
     val lastConnectedAt: Long? = null,
 ) {
+    val hasPinnedCertificate: Boolean get() = approvedCertificate != null
+
     companion object {
         fun newId(): String = UUID.randomUUID().toString()
     }

@@ -96,7 +96,7 @@ tasks.withType<Test>().configureEach {
   inputs.dir(layout.projectDirectory.dir("src/main/assets"))
     .withPropertyName("assets")
     .withPathSensitivity(PathSensitivity.RELATIVE)
-  inputs.dir(layout.projectDirectory.dir("src/main/res/font"))
+  inputs.files(layout.projectDirectory.dir("src/main/res/font").asFileTree)
     .withPropertyName("fonts")
     .withPathSensitivity(PathSensitivity.RELATIVE)
 }

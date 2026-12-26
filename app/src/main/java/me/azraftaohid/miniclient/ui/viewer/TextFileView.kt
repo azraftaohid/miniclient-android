@@ -62,10 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import me.azraftaohid.miniclient.ui.common.rememberCopier
-import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
+import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 private val codeStyle = TextStyle(
-    fontFamily = JetBrainsMonoFontFamily,
+    fontFamily = MonoFontFamily,
     fontSize = 13.sp,
     lineHeight = 20.sp,
     // Without this, a row would be lower than a line inside a wrapped row.

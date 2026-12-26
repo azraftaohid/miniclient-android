@@ -33,7 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.ui.markdown.MarkdownView
-import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
+import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 /** The card is cut off here. "Open README" shows the rest (`A-10`). */
 private val maxContentHeight = 400.dp
@@ -107,7 +107,7 @@ private fun PlainText(text: String) {
     }
     Text(
         beginning,
-        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).testTag("readme_text"),
     )
 }

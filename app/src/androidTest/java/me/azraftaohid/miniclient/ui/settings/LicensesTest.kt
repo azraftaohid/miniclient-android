@@ -100,7 +100,7 @@ class LicensesTest {
             compose.onNodeWithTag("license_katex").performClick()
             scrollTo(hasText("Permission is hereby granted, free of charge", substring = true))
 
-            scrollTo(hasTestTag("license_Inter"))
+            scrollTo(hasTestTag("license_KaTeX fonts"))
 
             scrollTo(hasTestTag("license_OkHttp"))
             compose.onNodeWithTag("license_OkHttp").performClick()

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import me.azraftaohid.miniclient.ui.common.PasswordField
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
 import me.azraftaohid.miniclient.ui.common.UserField
-import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
+import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 @Composable
 internal fun ServerFormCard(
@@ -107,7 +107,7 @@ private fun AddressField(form: ServerForm, enabled: Boolean, onChange: (String) 
             imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = JetBrainsMonoFontFamily),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFontFamily),
         modifier = Modifier.fillMaxWidth().testTag("address_field"),
     )
 }

@@ -1,9 +1,12 @@
 package me.azraftaohid.miniclient.ui.common
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -12,11 +15,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +39,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
+private val fieldShape = RoundedCornerShape(14.dp)
+
 /** Asks for the user name and password of a server. The keyboard does not learn the password (`SEC-05`). */
 @Composable
 fun PasswordDialog(
@@ -50,7 +57,9 @@ fun PasswordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Password needed") },
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text("Password needed", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -63,10 +72,18 @@ fun PasswordDialog(
             }
         },
         confirmButton = {
-            TextButton(submit, enabled = canSubmit) { Text("Connect") }
+            PrimaryPillButton("Connect", submit, enabled = canSubmit)
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        modifier = Modifier.testTag("password_dialog"),
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+            ) { Text("Cancel") }
+        },
+        modifier = Modifier
+            .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.extraLarge)
+            .testTag("password_dialog"),
     )
 }
 
@@ -78,6 +95,11 @@ fun UserField(user: String, onChange: (String) -> Unit, modifier: Modifier = Mod
         label = { Text("User name") },
         singleLine = true,
         enabled = enabled,
+        shape = fieldShape,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+        ),
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
         modifier = modifier.testTag("user_field"),
     )
@@ -99,6 +121,11 @@ fun PasswordField(
         state = password,
         label = { Text("Password") },
         enabled = enabled,
+        shape = fieldShape,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+        ),
         textObfuscationMode = if (isVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
         keyboardOptions = KeyboardOptions(
             autoCorrectEnabled = false,

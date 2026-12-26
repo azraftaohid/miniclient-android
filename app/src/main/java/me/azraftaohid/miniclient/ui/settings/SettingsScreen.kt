@@ -49,7 +49,7 @@ import me.azraftaohid.miniclient.storage.ThemeMode
 import me.azraftaohid.miniclient.ui.common.TabScreen
 import me.azraftaohid.miniclient.ui.common.label
 import me.azraftaohid.miniclient.ui.common.labelFor
-import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
+import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel, onOpenLicenses: () -> Unit, modifier: Modifier = Modifier) {
@@ -176,7 +176,7 @@ private fun StartupServers(servers: List<ServerProfile>, selectedId: String?, on
                 )
                 Text(
                     server.address.url,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     // With large text, one line has no room for the port.
                     maxLines = 2,

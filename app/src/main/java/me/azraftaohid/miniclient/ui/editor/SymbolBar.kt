@@ -19,7 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.miniclient.core.FileTypes
-import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
+import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 /** The symbols that are hard to reach on a phone's keyboard, in the order of the bar. */
 internal val symbols: List<Char> = "{}()[]\"`#*-/=<>$\\".toList()
@@ -109,5 +109,5 @@ private fun Key(label: String, description: String?, tag: String, onClick: () ->
             .testTag(tag)
             .semantics { description?.let { contentDescription = it } },
         contentPadding = PaddingValues(horizontal = 8.dp),
-    ) { Text(label, fontFamily = JetBrainsMonoFontFamily) }
+    ) { Text(label, fontFamily = MonoFontFamily) }
 }

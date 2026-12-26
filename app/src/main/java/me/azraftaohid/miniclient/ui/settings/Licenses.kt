@@ -116,26 +116,12 @@ internal val LIBRARIES = listOf(
 /** The copyright lines are in the font files, and `LicenseListTest` compares them. */
 internal val FONTS = listOf(
     Component(
-        "Inter", License.OPEN_FONT, "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)",
-        version = "4.001",
-    ),
-    Component(
-        "JetBrains Mono", License.OPEN_FONT,
-        "Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)",
-        version = "2.211",
-    ),
-    Component(
         "KaTeX fonts", License.OPEN_FONT,
         "Copyright (c) 2009-2010, Design Science, Inc. (<www.mathjax.org>)\n" +
             "Copyright (c) 2014-2018 Khan Academy (<www.khanacademy.org>),\n" +
             "with Reserved Font Name KaTeX_AMS, KaTeX_Caligraphic, KaTeX_Fraktur, KaTeX_Main, KaTeX_Math, " +
             "KaTeX_SansSerif, KaTeX_Script, KaTeX_Size1, KaTeX_Size2, KaTeX_Size3, KaTeX_Size4, KaTeX_Typewriter.",
         note = "For the formulas in Markdown documents.",
-    ),
-    Component(
-        "Space Grotesk", License.OPEN_FONT,
-        "Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)",
-        version = "2.000",
     ),
 )
 

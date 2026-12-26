@@ -8,77 +8,126 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import me.azraftaohid.miniclient.storage.ThemeMode
 
 private val AyuDarkColorScheme = darkColorScheme(
-    primary = AyuAmber,
-    onPrimary = Color(0xFF1A1200),
-    primaryContainer = AyuAmberDark,
-    onPrimaryContainer = AyuAmber,
-    secondary = AyuCyan,
-    onSecondary = Color(0xFF001F2A),
-    secondaryContainer = AyuCyanDark,
-    onSecondaryContainer = AyuCyan,
-    tertiary = AyuGreen,
-    onTertiary = Color(0xFF062100),
-    tertiaryContainer = AyuGreenDark,
-    onTertiaryContainer = AyuGreen,
-    error = AyuRed,
-    onError = Color(0xFF2B0007),
-    errorContainer = AyuRedDark,
-    onErrorContainer = AyuRed,
+    primary = AyuPrimary,
+    onPrimary = AyuOnPrimary,
+    primaryContainer = AyuPrimaryContainer,
+    onPrimaryContainer = AyuOnPrimaryContainer,
+    secondary = AyuOnSurfaceVariant,
+    onSecondary = AyuBackground,
+    secondaryContainer = AyuSurfaceContainer,
+    onSecondaryContainer = AyuOnSurface,
+    tertiary = AyuTertiary,
+    onTertiary = AyuOnTertiary,
+    tertiaryContainer = AyuTertiaryContainer,
+    onTertiaryContainer = AyuTertiary,
+    error = AyuError,
+    onError = AyuOnError,
+    errorContainer = AyuErrorContainer,
+    onErrorContainer = AyuOnErrorContainer,
     background = AyuBackground,
-    onBackground = AyuText,
+    onBackground = AyuOnSurface,
     surface = AyuSurface,
-    onSurface = AyuText,
-    surfaceVariant = AyuSurfaceVariant,
-    onSurfaceVariant = AyuTextMuted,
+    onSurface = AyuOnSurface,
+    surfaceVariant = AyuSurfaceContainer,
+    onSurfaceVariant = AyuOnSurfaceVariant,
+    surfaceContainerLowest = AyuSurfaceLowest,
     surfaceContainerLow = AyuSurface,
-    surfaceContainer = AyuSurfaceVariant,
-    surfaceContainerHigh = AyuSurfaceElevated,
+    surfaceContainer = AyuSurfaceContainer,
+    surfaceContainerHigh = AyuSurfaceHigh,
     outline = AyuOutline,
-    outlineVariant = AyuSurfaceVariant,
+    outlineVariant = AyuOutlineVariant,
 )
 
 private val SquirrelLightColorScheme = lightColorScheme(
     primary = SquirrelPrimary,
     onPrimary = Color.White,
     primaryContainer = SquirrelPrimaryContainer,
-    onPrimaryContainer = Color(0xFF002638),
+    onPrimaryContainer = SquirrelOnPrimaryContainer,
     secondary = SquirrelSecondary,
     onSecondary = Color.White,
     secondaryContainer = SquirrelSecondaryContainer,
-    onSecondaryContainer = Color(0xFF3E1E00),
+    onSecondaryContainer = SquirrelOnSecondaryContainer,
     tertiary = SquirrelTertiary,
     onTertiary = Color.White,
     tertiaryContainer = SquirrelTertiaryContainer,
-    onTertiaryContainer = Color(0xFF00291B),
+    onTertiaryContainer = SquirrelOnTertiaryContainer,
     error = SquirrelError,
     onError = Color.White,
     errorContainer = SquirrelErrorContainer,
-    onErrorContainer = Color(0xFF410002),
+    onErrorContainer = SquirrelOnErrorContainer,
     background = SquirrelBackground,
-    onBackground = SquirrelText,
+    onBackground = SquirrelOnSurface,
     surface = SquirrelSurface,
-    onSurface = SquirrelText,
-    surfaceVariant = SquirrelSurfaceVariant,
-    onSurfaceVariant = SquirrelTextMuted,
-    surfaceContainerLow = Color(0xFFFDFEFE),
-    surfaceContainer = SquirrelSurfaceVariant,
-    surfaceContainerHigh = Color(0xFFE3E9F0),
+    onSurface = SquirrelOnSurface,
+    surfaceVariant = SquirrelSurfaceContainer,
+    onSurfaceVariant = SquirrelOnSurfaceVariant,
+    surfaceContainerLowest = SquirrelSurface,
+    surfaceContainerLow = SquirrelSurface,
+    surfaceContainer = SquirrelSurfaceContainer,
+    surfaceContainerHigh = SquirrelSurfaceHigh,
     outline = SquirrelOutline,
-    outlineVariant = Color(0xFFE5EAF0),
+    outlineVariant = SquirrelOutlineVariant,
 )
 
+@Immutable
+data class MiniClientPalette(
+    val folderContainer: Color,
+    val folderIcon: Color,
+    val fileContainer: Color,
+    val fileIcon: Color,
+    val primaryBorder: Color,
+    val verifiedBorder: Color,
+    val errorBorder: Color,
+    val navActiveContainer: Color,
+)
+
+private val AyuDarkPalette = MiniClientPalette(
+    folderContainer = AyuPrimaryContainer,
+    folderIcon = AyuPrimary,
+    fileContainer = AyuSurfaceContainer,
+    fileIcon = AyuFileIcon,
+    primaryBorder = AyuPrimaryBorder,
+    verifiedBorder = AyuVerifiedBorder,
+    errorBorder = AyuErrorBorder,
+    navActiveContainer = AyuSurfaceHigh,
+)
+
+private val SquirrelLightPalette = MiniClientPalette(
+    folderContainer = SquirrelSecondaryContainer,
+    folderIcon = SquirrelSecondary,
+    fileContainer = SquirrelSurfaceContainer,
+    fileIcon = SquirrelFileIcon,
+    primaryBorder = SquirrelPrimaryBorder,
+    verifiedBorder = SquirrelVerifiedBorder,
+    errorBorder = SquirrelErrorBorder,
+    navActiveContainer = SquirrelPrimaryContainer,
+)
+
+val LocalMiniClientPalette = staticCompositionLocalOf { AyuDarkPalette }
+
+object MiniClientTheme {
+    val palette: MiniClientPalette
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalMiniClientPalette.current
+}
+
 val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
 
@@ -100,10 +149,14 @@ fun MiniClientTheme(themeMode: ThemeMode = ThemeMode.SYSTEM, content: @Composabl
         }
     }
 
-    MaterialTheme(
-        colorScheme = if (isDark) AyuDarkColorScheme else SquirrelLightColorScheme,
-        typography = Typography,
-        shapes = AppShapes,
-        content = content,
-    )
+    CompositionLocalProvider(
+        LocalMiniClientPalette provides if (isDark) AyuDarkPalette else SquirrelLightPalette,
+    ) {
+        MaterialTheme(
+            colorScheme = if (isDark) AyuDarkColorScheme else SquirrelLightColorScheme,
+            typography = Typography,
+            shapes = AppShapes,
+            content = content,
+        )
+    }
 }

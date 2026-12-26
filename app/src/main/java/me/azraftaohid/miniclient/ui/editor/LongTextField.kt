@@ -1,6 +1,7 @@
 package me.azraftaohid.miniclient.ui.editor
 
 import android.content.Context
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.text.LineBreaker
 import android.text.Editable
@@ -36,8 +37,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.res.ResourcesCompat
-import me.azraftaohid.miniclient.R
 
 /**
  * Edits a long text in Android's own text field, which lays out only the lines that change and draws only those that
@@ -137,7 +136,7 @@ private class LongTextView(context: Context) : EditText(context) {
         background = null
         setPadding(0, 0, 0, 0)
         gravity = Gravity.TOP or Gravity.START
-        typeface = ResourcesCompat.getFont(context, R.font.jetbrains_mono)
+        typeface = Typeface.MONOSPACE
         setTextSize(TypedValue.COMPLEX_UNIT_SP, editorStyle.fontSize.value)
         includeFontPadding = false
         lineHeight = TypedValue.applyDimension(

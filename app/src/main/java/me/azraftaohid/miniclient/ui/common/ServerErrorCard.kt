@@ -1,15 +1,16 @@
 package me.azraftaohid.miniclient.ui.common
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -21,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.core.ServerError
+import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 /**
  * Says what went wrong with the server at [address], and offers what helps.
@@ -38,19 +40,47 @@ fun ServerErrorCard(
     onRetry: (() -> Unit)? = null,
 ) {
     val openInBrowser = rememberBrowser()
+    val colors = MaterialTheme.colorScheme
+    val palette = MiniClientTheme.palette
     Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        shape = MaterialTheme.shapes.small,
+        color = colors.errorContainer,
+        contentColor = colors.onErrorContainer,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, palette.errorBorder),
         modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("server_error"),
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(error.message, style = MaterialTheme.typography.bodyMedium)
             error.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (error is ServerError.NowUsesHttps && onUpdate != null) TextButton(onUpdate) { Text("Update") }
-                if (onRetry != null) TextButton(onRetry) { Text("Try again") }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (error is ServerError.NowUsesHttps && onUpdate != null) {
+                    PrimaryPillButton(
+                        text = "Update",
+                        onClick = onUpdate,
+                        containerColor = colors.error,
+                        contentColor = colors.onError,
+                    )
+                }
+                if (onRetry != null) {
+                    TonalPillButton(
+                        text = "Try again",
+                        onClick = onRetry,
+                        containerColor = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
+                        borderColor = palette.errorBorder,
+                    )
+                }
                 error.browserUrl(address)?.let { url ->
-                    TextButton(onClick = { openInBrowser(url) }) { Text("Open in browser") }
+                    TonalPillButton(
+                        text = "Open in browser",
+                        onClick = { openInBrowser(url) },
+                        containerColor = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
+                        borderColor = palette.errorBorder,
+                    )
                 }
             }
         }

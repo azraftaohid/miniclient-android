@@ -27,7 +27,7 @@ import me.azraftaohid.miniclient.servers.ServerBelongings
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.servers.VerifiedServer
 import me.azraftaohid.miniclient.ui.common.PasswordDialog
-import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
+import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 /** Shows the question that a connection waits for. */
 @Composable
@@ -131,7 +131,7 @@ private fun Fact(label: String, value: String, isCode: Boolean = false) {
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,
-            fontFamily = if (isCode) JetBrainsMonoFontFamily else null,
+            fontFamily = if (isCode) MonoFontFamily else null,
         )
     }
 }

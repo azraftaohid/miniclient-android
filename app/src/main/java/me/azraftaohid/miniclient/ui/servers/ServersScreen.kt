@@ -50,7 +50,7 @@ import me.azraftaohid.miniclient.R
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.ui.common.ServerErrorCard
 import me.azraftaohid.miniclient.ui.common.TabScreen
-import me.azraftaohid.miniclient.ui.theme.JetBrainsMonoFontFamily
+import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 /** @param onOpen shows a server that has just been connected */
 @Composable
@@ -167,7 +167,7 @@ private fun ServerCard(
                     OneLine(server.name, MaterialTheme.typography.titleMedium)
                     OneLine(
                         server.address.url,
-                        MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
                     )
                     if (server.user.isNotEmpty()) UserBadge(server.user)
                 }
