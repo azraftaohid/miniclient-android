@@ -153,6 +153,14 @@ private fun CertificateDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(problem.message, style = MaterialTheme.typography.bodyMedium)
                 Text(explanation, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                if (problem is ServerError.UntrustedCertificate || problem is ServerError.ChangedCertificate) {
+                    Text(
+                        "If this server uses a private CA, importing the CA certificate in Settings > Security " +
+                            "avoids repeated prompts on renewal.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
                 CertificateFacts(problem.certificate, address)
             }
         },

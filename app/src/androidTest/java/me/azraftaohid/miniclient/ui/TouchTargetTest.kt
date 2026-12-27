@@ -371,10 +371,30 @@ class TouchTargetTest {
         click("nav_settings")
         waitFor("settings_list")
         check("Settings")
-        for (tag in listOf("folders_first", "density_compact", "density_default", "density_comfortable", "line_numbers", "open_licenses")) {
+        for (tag in listOf(
+            "folders_first",
+            "density_compact",
+            "density_default",
+            "density_comfortable",
+            "line_numbers",
+            "trust_user_certs",
+            "open_certificates",
+        )) {
             compose.onNode(hasTestTag("settings_list")).performScrollToNode(hasTestTag(tag))
             check("Settings", tag)
         }
+        click("open_certificates")
+        waitFor("import_certificate")
+        compose.waitUntil(TIMEOUT) { compose.onAllNodes(hasTestTag("settings_list")).fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        check("Certificates", "certificates_back", "import_certificate")
+        click("certificates_back")
+        waitFor("settings_list")
+        compose.waitUntil(TIMEOUT) { compose.onAllNodes(hasTestTag("import_certificate")).fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+
+        compose.onNode(hasTestTag("settings_list")).performScrollToNode(hasTestTag("open_licenses"))
+        check("Settings", "open_licenses")
         click("open_licenses")
         waitFor("licenses_list")
         check("Licenses")

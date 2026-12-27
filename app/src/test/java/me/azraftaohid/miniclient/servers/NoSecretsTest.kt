@@ -32,6 +32,7 @@ import me.azraftaohid.miniclient.transfers.TransferState
 import me.azraftaohid.miniclient.transfers.UploadAttempt
 import me.azraftaohid.miniclient.transfers.UploadDetails
 import me.azraftaohid.miniclient.ui.BrowseRoute
+import me.azraftaohid.miniclient.ui.CertificatesRoute
 import me.azraftaohid.miniclient.ui.EditorRoute
 import me.azraftaohid.miniclient.ui.LicensesRoute
 import me.azraftaohid.miniclient.ui.ServersRoute
@@ -72,6 +73,7 @@ class NoSecretsTest {
         EditorRoute.serializer(),
         TransfersRoute.serializer(),
         SettingsRoute.serializer(),
+        CertificatesRoute.serializer(),
         LicensesRoute.serializer(),
     ).map { it.descriptor }
 
@@ -113,7 +115,7 @@ class NoSecretsTest {
     @Test
     fun `routes carry only server IDs, paths and draft IDs`() {
         val routes = roots.filter { it.serialName.substringAfterLast('.').endsWith("Route") }
-        assertEquals(7, routes.size)
+        assertEquals(8, routes.size)
         assertEquals(setOf("serverId", "folder", "file", "draftId"), routes.flatMap { it.elementNames }.toSet())
     }
 

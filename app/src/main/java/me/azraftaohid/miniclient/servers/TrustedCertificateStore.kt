@@ -3,6 +3,7 @@ package me.azraftaohid.miniclient.servers
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import me.azraftaohid.miniclient.core.CertificateDetails
@@ -40,6 +41,30 @@ enum class CertificateRejectionReason {
     NOT_A_CA,
 }
 
+/** One or more validated CA certificates ready for user confirmation before storing. */
+class ParsedCertificateBundle internal constructor(
+    internal val authorities: List<CertificateAuthority>,
+) {
+    val details: List<CertificateDetails> get() = authorities.map { it.details }
+}
+
+/** Outcome of parsing a CA certificate file before storing it in [TrustedCertificateStore]. */
+sealed interface CertificateParseResult {
+    /**
+     * @property bundle new CA certificates not yet stored (may be empty if every certificate is already stored)
+     * @property duplicateCount certificates in the input that were already stored (or repeated in the bundle)
+     */
+    data class Ready(
+        val bundle: ParsedCertificateBundle,
+        val duplicateCount: Int,
+    ) : CertificateParseResult
+
+    data class Rejected(
+        val reason: CertificateRejectionReason,
+        val message: String,
+    ) : CertificateParseResult
+}
+
 /** Outcome of importing one or more CA certificates into [TrustedCertificateStore]. */
 sealed interface CertificateImportResult {
     /**
@@ -75,6 +100,43 @@ class TrustedCertificateStore(
     )
 
     val certificates: Flow<List<TrustedCertificate>> = store.data
+
+    /**
+     * Parses [bytes] (DER or single-/multi-certificate PEM bundle) without storing it yet, filtering out
+     * duplicates within the bundle and certificates already stored.
+     */
+    suspend fun parseForImport(bytes: ByteArray): CertificateParseResult {
+        val parsed = try {
+            CertificateAuthority.parse(bytes)
+        } catch (e: CertificateAuthority.ParseException) {
+            return CertificateParseResult.Rejected(e.reason.toRejectionReason(), e.message.orEmpty())
+        }
+        val existing = certificates.first()
+        val seenAuthorities = existing.mapTo(HashSet()) { it.certificate }
+        val seenFingerprints = existing.mapTo(HashSet()) { it.details.sha256 }
+        val toAdd = mutableListOf<CertificateAuthority>()
+        var duplicates = 0
+        for (authority in parsed) {
+            val fingerprint = authority.details.sha256
+            if (authority in seenAuthorities || fingerprint in seenFingerprints) {
+                duplicates++
+            } else {
+                seenAuthorities += authority
+                seenFingerprints += fingerprint
+                toAdd += authority
+            }
+        }
+        return CertificateParseResult.Ready(
+            bundle = ParsedCertificateBundle(toAdd),
+            duplicateCount = duplicates,
+        )
+    }
+
+    /** Stores a previously parsed [bundle], deduplicating by exact bytes / SHA-256 fingerprint. */
+    suspend fun add(
+        bundle: ParsedCertificateBundle,
+        addedAt: Long = System.currentTimeMillis(),
+    ): CertificateImportResult.Imported = add(bundle.authorities, addedAt)
 
     /**
      * Parses [bytes] (DER or single-/multi-certificate PEM bundle) and stores any new CA certificates.
@@ -132,6 +194,9 @@ class TrustedCertificateStore(
     companion object {
         /** Below the app's `noBackupFilesDir`. Excluded from backups (`INV-9`). */
         const val PATH = "trusted_certificates.json"
+
+        /** Maximum byte size accepted when importing a DER certificate or PEM bundle (64 KiB). */
+        const val MAX_IMPORT_BYTES = CertificateAuthority.MAX_IMPORT_BYTES
     }
 }
 

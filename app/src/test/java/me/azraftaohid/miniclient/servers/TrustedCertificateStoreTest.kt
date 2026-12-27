@@ -158,6 +158,24 @@ class TrustedCertificateStoreTest {
     }
 
     @Test
+    fun `parseForImport previews new CAs without storing until add is called`() {
+        val ca1 = newCa("Already Stored")
+        val ca2 = newCa("New Root CA")
+        withStore { it.add(ca1.certificate.encoded, addedAt = 1L) }
+
+        val bundleBytes = (ca1.certificatePem() + "\n" + ca2.certificatePem() + "\n" + ca2.certificatePem()).toByteArray()
+        val parsed = withStore { it.parseForImport(bundleBytes) } as CertificateParseResult.Ready
+        assertEquals(listOf("New Root CA"), parsed.bundle.details.map { it.name })
+        assertEquals(2, parsed.duplicateCount)
+        // Previewing must not persist yet.
+        assertEquals(listOf("Already Stored"), all().map { it.details.name })
+
+        val added = withStore { it.add(parsed.bundle, addedAt = 2L) }
+        assertEquals(1, added.added.size)
+        assertEquals(listOf("Already Stored", "New Root CA"), all().map { it.details.name })
+    }
+
+    @Test
     fun `a tampered non-CA entry in storage is treated as damaged`() {
         val ca = newCa("Root")
         val leaf = HeldCertificate.Builder().commonName("Leaf").build()

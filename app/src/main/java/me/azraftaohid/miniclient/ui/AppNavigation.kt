@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -76,6 +77,8 @@ import me.azraftaohid.miniclient.ui.editor.InterruptedSaveDialog
 import me.azraftaohid.miniclient.ui.editor.RecoveryViewModel
 import me.azraftaohid.miniclient.ui.servers.ServersScreen
 import me.azraftaohid.miniclient.ui.servers.ServersViewModel
+import me.azraftaohid.miniclient.ui.settings.CertificatesScreen
+import me.azraftaohid.miniclient.ui.settings.CertificatesViewModel
 import me.azraftaohid.miniclient.ui.settings.LicensesScreen
 import me.azraftaohid.miniclient.ui.settings.LicensesViewModel
 import me.azraftaohid.miniclient.ui.settings.SettingsScreen
@@ -131,6 +134,10 @@ data object TransfersRoute : Route
 @Serializable
 data object SettingsRoute : Route
 
+/** Custom CA certificates trusted for saved servers, in the history of the Settings tab. */
+@Serializable
+data object CertificatesRoute : Route
+
 /** The open source licenses, in the history of the Settings tab. */
 @Serializable
 data object LicensesRoute : Route
@@ -158,7 +165,7 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
     val selected = entry?.destination?.let { screen ->
         when {
             screen.hasRoute<ViewerRoute>() || screen.hasRoute<EditorRoute>() -> Tab.BROWSE
-            screen.hasRoute<LicensesRoute>() -> Tab.SETTINGS
+            screen.hasRoute<CertificatesRoute>() || screen.hasRoute<LicensesRoute>() -> Tab.SETTINGS
             else -> Tab.entries.find { screen.hasRoute(it.route::class) }
         }
     }
@@ -167,7 +174,10 @@ private fun AppNavigation(graph: AppGraph, startServerId: String?) {
     val select = { tab: Tab ->
         when {
             // Opening the tab would restore its history, and so this page again.
-            tab == Tab.SETTINGS && entry?.destination?.hasRoute<LicensesRoute>() == true ->
+            tab == Tab.SETTINGS && (
+                entry?.destination?.hasRoute<CertificatesRoute>() == true ||
+                    entry?.destination?.hasRoute<LicensesRoute>() == true
+                ) ->
                 navController.popBackStack(SettingsRoute, inclusive = false)
             tab != Tab.BROWSE || selected != Tab.BROWSE -> navController.open(tab)
             // Closes the editor, which first asks about unsaved changes.
@@ -280,8 +290,23 @@ private fun Screens(
         composable<TransfersRoute> { TransfersScreen(viewModel { TransfersViewModel(graph.transfers, graph.servers) }) }
         composable<SettingsRoute> { entry ->
             SettingsScreen(
-                viewModel { SettingsViewModel(graph.settings, graph.servers) },
+                viewModel { SettingsViewModel(graph.settings, graph.servers, graph.trustedCertificates) },
+                onOpenCertificates = { navController.ifCurrent(entry) { navController.navigate(CertificatesRoute) } },
                 onOpenLicenses = { navController.ifCurrent(entry) { navController.navigate(LicensesRoute) } },
+            )
+        }
+        composable<CertificatesRoute> { entry ->
+            // Not the activity's own, because the ViewModel lives longer.
+            val resolver = LocalContext.current.applicationContext.contentResolver
+            CertificatesScreen(
+                viewModel {
+                    CertificatesViewModel(
+                        graph.trustedCertificates,
+                        graph.settings,
+                        openCertificate = { uri -> resolver.openInputStream(uri.toUri()) },
+                    )
+                },
+                onBack = { navController.ifCurrent(entry) { navController.popBackStack() } },
             )
         }
         composable<LicensesRoute> { entry ->

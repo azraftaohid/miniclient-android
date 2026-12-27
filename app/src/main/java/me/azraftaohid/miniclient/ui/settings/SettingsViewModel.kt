@@ -16,18 +16,32 @@ import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.servers.ServerStore
+import me.azraftaohid.miniclient.servers.TrustedCertificateStore
 import me.azraftaohid.miniclient.storage.BrowseDensity
 import me.azraftaohid.miniclient.storage.Settings
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.StartupBehavior
 import me.azraftaohid.miniclient.storage.ThemeMode
 
-data class SettingsState(val settings: Settings, val servers: List<ServerProfile>)
+data class SettingsState(
+    val settings: Settings,
+    val servers: List<ServerProfile>,
+    val trustedCertificateCount: Int = 0,
+)
 
-class SettingsViewModel(private val store: SettingsStore, private val servers: ServerStore) : ViewModel() {
-    /** Null until both files have been read. */
-    val state: StateFlow<SettingsState?> = combine(store.settings, servers.servers, ::SettingsState)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+class SettingsViewModel(
+    private val store: SettingsStore,
+    private val servers: ServerStore,
+    private val certificates: TrustedCertificateStore,
+) : ViewModel() {
+    /** Null until all files have been read. */
+    val state: StateFlow<SettingsState?> = combine(
+        store.settings,
+        servers.servers,
+        certificates.certificates,
+    ) { settings, savedServers, trusted ->
+        SettingsState(settings, savedServers, trusted.size)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val currentProblem = MutableStateFlow<ServerError?>(null)
 
@@ -56,6 +70,8 @@ class SettingsViewModel(private val store: SettingsStore, private val servers: S
     fun setWordWrap(isOn: Boolean) = update { it.copy(wordWrap = isOn) }
 
     fun setLineNumbers(isOn: Boolean) = update { it.copy(lineNumbers = isOn) }
+
+    fun setTrustUserCertificates(isOn: Boolean) = update { it.copy(trustUserCertificates = isOn) }
 
     private fun update(change: (Settings) -> Settings) = save { store.update(change) }
 

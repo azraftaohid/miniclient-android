@@ -64,7 +64,12 @@ import me.azraftaohid.miniclient.ui.common.labelFor
 import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onOpenLicenses: () -> Unit, modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onOpenCertificates: () -> Unit,
+    onOpenLicenses: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -74,7 +79,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpenLicenses: () -> Unit, mod
         viewModel.onProblemShown()
     }
     TabScreen("Settings", modifier) { padding ->
-        state?.let { SettingsList(it, viewModel, onOpenLicenses, Modifier.padding(padding)) }
+        state?.let { SettingsList(it, viewModel, onOpenCertificates, onOpenLicenses, Modifier.padding(padding)) }
     }
 }
 
@@ -82,6 +87,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpenLicenses: () -> Unit, mod
 private fun SettingsList(
     state: SettingsState,
     viewModel: SettingsViewModel,
+    onOpenCertificates: () -> Unit,
     onOpenLicenses: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -157,6 +163,29 @@ private fun SettingsList(
                         isOn = settings.lineNumbers,
                         onChange = viewModel::setLineNumbers,
                         tag = "line_numbers",
+                    )
+                }
+            }
+            item {
+                Section("Security") {
+                    SwitchRow(
+                        title = "Trust Android user CAs",
+                        text = "Trust CAs installed in Android Settings for saved servers",
+                        isOn = settings.trustUserCertificates,
+                        onChange = viewModel::setTrustUserCertificates,
+                        tag = "trust_user_certs",
+                    )
+                    HorizontalDivider(color = dividerColor)
+                    val certificatesSubtitle = when (state.trustedCertificateCount) {
+                        0 -> "Import custom CA certificates for private servers"
+                        1 -> "1 custom CA certificate imported"
+                        else -> "${state.trustedCertificateCount} custom CA certificates imported"
+                    }
+                    LinkRow(
+                        title = "Trusted certificates",
+                        onClick = onOpenCertificates,
+                        tag = "open_certificates",
+                        text = certificatesSubtitle,
                     )
                 }
             }
@@ -325,7 +354,8 @@ private fun SwitchRow(title: String, text: String, isOn: Boolean, onChange: (Boo
 
 /** Opens another page. */
 @Composable
-private fun LinkRow(title: String, onClick: () -> Unit, tag: String) {
+private fun LinkRow(title: String, onClick: () -> Unit, tag: String, text: String? = null) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -335,16 +365,24 @@ private fun LinkRow(title: String, onClick: () -> Unit, tag: String) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            if (text != null) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = colors.onSurfaceVariant,
         )
     }
 }
