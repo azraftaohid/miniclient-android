@@ -1,6 +1,7 @@
 package me.azraftaohid.miniclient.ui
 
 import android.Manifest
+import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -30,6 +32,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.MainActivity
 import me.azraftaohid.miniclient.MiniClientApp
 import me.azraftaohid.miniclient.core.RemotePath
@@ -38,7 +41,9 @@ import me.azraftaohid.miniclient.core.Scheme
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.storage.Settings
+import me.azraftaohid.miniclient.transfers.ExistingName
 import me.azraftaohid.miniclient.transfers.TransferKind
+import me.azraftaohid.miniclient.transfers.TransferState
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -65,6 +70,9 @@ class TouchTargetTest {
     private val gate = CountDownLatch(1)
     private lateinit var original: Settings
 
+    /** Completed downloads stay in MediaStore after transfers are cleared. */
+    private val downloaded = mutableSetOf<Uri>()
+
     /** From all screens, so that one run shows everything that has to be changed. */
     private val problems = mutableListOf<String>()
 
@@ -84,7 +92,7 @@ class TouchTargetTest {
                 if (path == "/slow.txt") gate.await(60, TimeUnit.SECONDS)
                 return when {
                     path.endsWith("/") -> folderPage(path)
-                    path.endsWith("/notes.txt") -> file("one needle\ntwo needles\n")
+                    path.endsWith("/notes.txt") -> file(if (request.method == "HEAD") "" else "one needle\ntwo needles\n")
                     else -> MockResponse(code = 404)
                 }
             }
@@ -102,7 +110,11 @@ class TouchTargetTest {
     @After
     fun stop() = runBlocking {
         gate.countDown()
+        downloaded += app.graph.transfers.items.first().mapNotNull { it.uri?.toUri() }
+        downloaded.forEach { app.contentResolver.delete(it, null, null) }
         deleteServers()
+        app.graph.transfers.cancelUnfinished()
+        app.graph.transfers.clearEnded()
         server.close()
         app.graph.settings.update { original }
     }
@@ -300,16 +312,59 @@ class TouchTargetTest {
     }
 
     private fun checkTransfers() {
-        // The server does not know the first one, and does not answer for the second one.
         runBlocking {
-            for (name in listOf("gone.txt", "slow.txt")) {
-                val source = RemoteRef(SERVER, RemotePath(listOf(name)))
-                app.graph.transfers.download(source, TransferKind.DOWNLOAD_FILE, name)
+            val completedId = app.graph.transfers.download(
+                RemoteRef(SERVER, RemotePath(listOf("notes.txt"))),
+                TransferKind.DOWNLOAD_FILE,
+                "notes.txt",
+            )
+            val completed = withTimeout(TIMEOUT) {
+                app.graph.transfers.items.first { items ->
+                    items.any { it.id == completedId && it.state == TransferState.COMPLETED && it.uri != null }
+                }.single { it.id == completedId }
+            }
+            val uri = requireNotNull(completed.uri)
+            downloaded += uri.toUri()
+
+            val decisionId = app.graph.transfers.upload(
+                source = uri,
+                folder = RemoteRef(SERVER, RemotePath.ROOT),
+                ifExists = ExistingName.ASK,
+                name = "notes.txt",
+            )
+            // The server does not know the first one, and does not answer for the second one.
+            val failedId = app.graph.transfers.download(
+                RemoteRef(SERVER, RemotePath(listOf("gone.txt"))),
+                TransferKind.DOWNLOAD_FILE,
+                "gone.txt",
+            )
+            app.graph.transfers.download(
+                RemoteRef(SERVER, RemotePath(listOf("slow.txt"))),
+                TransferKind.DOWNLOAD_FILE,
+                "slow.txt",
+            )
+            withTimeout(TIMEOUT) {
+                app.graph.transfers.items.first { items ->
+                    items.any { it.id == decisionId && it.state == TransferState.NEEDS_DECISION } &&
+                        items.any { it.id == failedId && it.state == TransferState.FAILED }
+                }
             }
         }
         click("nav_transfers")
-        waitFor("retry_gone.txt")
-        check("Transfers", "transfers_cancel_all", "transfers_clear", "transfer_filter_all", "cancel_slow.txt")
+        waitFor("transfers_list")
+        check("Transfers", "transfers_cancel_all", "transfers_clear", "transfer_filter_all")
+        for (tag in listOf(
+            "cancel_slow.txt",
+            "retry_gone.txt",
+            "decide_keep_both_notes.txt",
+            "decide_replace_notes.txt",
+            "decide_skip_notes.txt",
+            "open_notes.txt",
+            "share_notes.txt",
+        )) {
+            compose.onNode(hasTestTag("transfers_list")).performScrollToNode(hasTestTag(tag))
+            check("Transfers", tag)
+        }
     }
 
     private fun checkSettings() {

@@ -1,8 +1,11 @@
 package me.azraftaohid.miniclient.ui.transfers
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -46,7 +49,8 @@ class TransferFlowTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as MiniClientApp
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext.applicationContext as MiniClientApp
     private val server = MockWebServer()
     private val content = ByteArray(200_000) { it.toByte() }
 
@@ -59,6 +63,11 @@ class TransferFlowTest {
 
     @Before
     fun start() = runBlocking {
+        // Otherwise Android asks for it above the app as soon as there is a transfer.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation
+                .grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
         original = app.graph.settings.settings.first()
         app.graph.settings.update { Settings() }
         clear()
@@ -142,8 +151,12 @@ class TransferFlowTest {
     private fun checkCompleted(name: String, expected: ByteArray) {
         waitForText("status_$name", "Saved to Downloads/MiniClient")
         compose.onNode(hasTestTag("status_$name")).assertIsDisplayed()
-        for (action in listOf("open_$name", "share_$name")) {
-            compose.onNode(hasTestTag(action)).performScrollTo().assertIsDisplayed().assertHasClickAction()
+        for ((action, description) in listOf("open_$name" to "Open $name", "share_$name" to "Share $name")) {
+            compose.onNode(hasTestTag(action))
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assertContentDescriptionEquals(description)
         }
         val uri = requireNotNull(runBlocking { items() }.single { it.name == name }.uri).toUri()
         downloaded += uri
