@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -227,7 +229,7 @@ private fun ContentDrawScope.drawGroupBorder(
     }
 }
 
-/** Visually compact 36 dp circular icon button backed by a full 48 x 48 dp layout touch slot. */
+/** Visually compact circular icon button (default 36 dp) backed by a full 48 x 48 dp layout touch slot. */
 @Composable
 fun TonalCircleIconButton(
     onClick: () -> Unit,
@@ -237,9 +239,15 @@ fun TonalCircleIconButton(
     enabled: Boolean = true,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    borderColor: Color? = null,
+    visualSize: Dp = 36.dp,
+    iconSize: Dp = 18.dp,
 ) {
     val resolvedContainer = if (enabled) containerColor else containerColor.copy(alpha = 0.45f)
     val resolvedContent = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
+    val resolvedBorder = borderColor?.let {
+        BorderStroke(1.dp, if (enabled) it else it.copy(alpha = 0.38f))
+    }
     Box(
         modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -249,19 +257,20 @@ fun TonalCircleIconButton(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(visualSize),
             shape = CircleShape,
             color = resolvedContainer,
             contentColor = resolvedContent,
+            border = resolvedBorder,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
             }
         }
     }
 }
 
-/** Compact pill button (34 dp inner visual height, >= 48 x 48 dp layout touch slot). */
+/** Compact pill button (default 34 dp inner visual height, >= 48 x 48 dp layout touch slot). */
 @Composable
 fun CompactPillButton(
     text: String,
@@ -272,6 +281,9 @@ fun CompactPillButton(
     containerColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
     borderColor: Color? = null,
+    minVisualHeight: Dp = 34.dp,
+    textStyle: TextStyle = MaterialTheme.typography.labelLarge,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
 ) {
     val resolvedContainer = if (enabled) containerColor else containerColor.copy(alpha = 0.38f)
     val resolvedContent = if (enabled) contentColor else contentColor.copy(alpha = 0.5f)
@@ -289,19 +301,19 @@ fun CompactPillButton(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.heightIn(min = 34.dp),
+            modifier = Modifier.heightIn(min = minVisualHeight),
             shape = CircleShape,
             color = resolvedContainer,
             contentColor = resolvedContent,
             border = resolvedBorder,
         ) {
             Box(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.padding(contentPadding),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = textStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

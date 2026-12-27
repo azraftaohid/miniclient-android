@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -57,14 +59,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.azraftaohid.miniclient.transfers.ExistingName
 import me.azraftaohid.miniclient.transfers.TransferState
+import me.azraftaohid.miniclient.ui.common.CompactPillButton
 import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ExpressiveCard
 import me.azraftaohid.miniclient.ui.common.TonalCircleIconButton
-import me.azraftaohid.miniclient.ui.common.TonalPillButton
 import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -204,17 +207,27 @@ private fun TransferCard(row: TransferRow, viewModel: TransfersViewModel) {
         TransferState.FAILED -> colors.error
         else -> colors.onSurfaceVariant
     }
+    val hasTrailingIcons = row.canRetry || row.canCancel || row.canOpen
+    val isDecision = item.state == TransferState.NEEDS_DECISION
+    val contentEndPadding = if (hasTrailingIcons) 8.dp else 0.dp
     ExpressiveCard(
         modifier = Modifier.fillMaxWidth().testTag("transfer_${item.name}"),
         borderColor = borderColor,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, end = 6.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().padding(
+                start = 14.dp,
+                top = 12.dp,
+                end = if (hasTrailingIcons) 6.dp else 14.dp,
+                bottom = if (isDecision) 4.dp else 12.dp,
+            ),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 DirectionIcon(row.isDownload, item.state)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    Modifier.weight(1f).padding(start = 12.dp, end = if (hasTrailingIcons) 6.dp else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         item.name,
                         style = MaterialTheme.typography.titleSmall,
@@ -228,6 +241,27 @@ private fun TransferCard(row: TransferRow, viewModel: TransfersViewModel) {
                         modifier = Modifier.testTag("status_${item.name}"),
                     )
                 }
+                if (row.canOpen) {
+                    TonalCircleIconButton(
+                        onClick = { viewModel.use(item, FileUse.OPEN) },
+                        contentDescription = "Open ${item.name}",
+                        icon = Icons.AutoMirrored.Filled.OpenInNew,
+                        modifier = Modifier.testTag("open_${item.name}"),
+                        containerColor = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer,
+                        borderColor = palette.primaryBorder,
+                        visualSize = 34.dp,
+                        iconSize = 17.dp,
+                    )
+                    TonalCircleIconButton(
+                        onClick = { viewModel.use(item, FileUse.SHARE) },
+                        contentDescription = "Share ${item.name}",
+                        icon = Icons.Filled.Share,
+                        modifier = Modifier.testTag("share_${item.name}"),
+                        visualSize = 34.dp,
+                        iconSize = 17.dp,
+                    )
+                }
                 if (row.canRetry) {
                     val label = if (item.state.isUnfinished) "Continue ${item.name} now" else "Retry ${item.name}"
                     TonalCircleIconButton(
@@ -235,6 +269,8 @@ private fun TransferCard(row: TransferRow, viewModel: TransfersViewModel) {
                         contentDescription = label,
                         icon = Icons.Filled.Refresh,
                         modifier = Modifier.testTag("retry_${item.name}"),
+                        visualSize = 34.dp,
+                        iconSize = 17.dp,
                     )
                 }
                 if (row.canCancel) {
@@ -243,59 +279,46 @@ private fun TransferCard(row: TransferRow, viewModel: TransfersViewModel) {
                         contentDescription = "Cancel ${item.name}",
                         icon = Icons.Filled.Close,
                         modifier = Modifier.testTag("cancel_${item.name}"),
+                        visualSize = 34.dp,
+                        iconSize = 17.dp,
                     )
                 }
             }
-            if (item.state.isActive) Progress(row.fraction)
+            if (item.state.isActive) {
+                Spacer(Modifier.height(8.dp))
+                Progress(row.fraction, Modifier.padding(end = contentEndPadding))
+            }
             row.message?.let {
+                Spacer(Modifier.height(8.dp))
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (item.state == TransferState.FAILED) colors.error else colors.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 8.dp).testTag("message_${item.name}"),
+                    modifier = Modifier.padding(end = contentEndPadding).testTag("message_${item.name}"),
                 )
             }
-            if (item.state == TransferState.NEEDS_DECISION) Decision { viewModel.decide(item.id, it) }
-            if (row.canOpen) {
-                Buttons {
-                    TonalPillButton(
-                        text = "Open",
-                        onClick = { viewModel.use(item, FileUse.OPEN) },
-                        containerColor = colors.surfaceContainerHigh,
-                        contentColor = colors.onSurface,
-                        borderColor = colors.outline,
-                        modifier = Modifier.testTag("open_${item.name}"),
-                    )
-                    TonalPillButton(
-                        text = "Share",
-                        onClick = { viewModel.use(item, FileUse.SHARE) },
-                        leadingIcon = Icons.Filled.Share,
-                        containerColor = colors.surfaceContainer,
-                        contentColor = colors.onSurface,
-                        borderColor = colors.outline,
-                        modifier = Modifier.testTag("share_${item.name}"),
-                    )
-                }
+            if (isDecision) {
+                Spacer(Modifier.height(2.dp))
+                Decision(item.name, Modifier.padding(end = contentEndPadding)) { viewModel.decide(item.id, it) }
             }
         }
     }
 }
 
 @Composable
-private fun Progress(fraction: Float?) {
+private fun Progress(fraction: Float?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(8.dp).clip(CircleShape)
-        .testTag("transfer_progress")
+    val barModifier = modifier.fillMaxWidth().height(8.dp).clip(CircleShape).testTag("transfer_progress")
     if (fraction == null) {
         LinearProgressIndicator(
-            modifier = modifier,
+            modifier = barModifier,
             color = colors.primary,
             trackColor = colors.surfaceContainerHigh,
         )
     } else {
         LinearProgressIndicator(
             progress = { fraction },
-            modifier = modifier,
+            modifier = barModifier,
             color = colors.primary,
             trackColor = colors.surfaceContainerHigh,
         )
@@ -303,38 +326,53 @@ private fun Progress(fraction: Float?) {
 }
 
 @Composable
-private fun Decision(onDecide: (ExistingName) -> Unit) = Buttons {
-    val colors = MaterialTheme.colorScheme
-    val palette = MiniClientTheme.palette
-    TonalPillButton(
-        text = "Keep both",
-        onClick = { onDecide(ExistingName.KEEP_BOTH) },
-        containerColor = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer,
-        borderColor = palette.primaryBorder,
-    )
-    TonalPillButton(
-        text = "Replace",
-        onClick = { onDecide(ExistingName.REPLACE) },
-        containerColor = colors.surfaceContainer,
-        contentColor = colors.onSurface,
-        borderColor = colors.outline,
-    )
-    TonalPillButton(
-        text = "Skip",
-        onClick = { onDecide(ExistingName.SKIP) },
-        containerColor = colors.surfaceContainer,
-        contentColor = colors.onSurface,
-        borderColor = colors.outline,
-    )
-}
+private fun Decision(itemName: String, modifier: Modifier = Modifier, onDecide: (ExistingName) -> Unit) =
+    Buttons(modifier) {
+        val colors = MaterialTheme.colorScheme
+        val palette = MiniClientTheme.palette
+        val pillTextStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp)
+        val pillPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp)
+        CompactPillButton(
+            text = "Keep both",
+            onClick = { onDecide(ExistingName.KEEP_BOTH) },
+            modifier = Modifier.testTag("decide_keep_both_$itemName"),
+            containerColor = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer,
+            borderColor = palette.primaryBorder,
+            minVisualHeight = 32.dp,
+            textStyle = pillTextStyle,
+            contentPadding = pillPadding,
+        )
+        CompactPillButton(
+            text = "Replace",
+            onClick = { onDecide(ExistingName.REPLACE) },
+            modifier = Modifier.testTag("decide_replace_$itemName"),
+            containerColor = colors.surfaceContainer,
+            contentColor = colors.onSurface,
+            borderColor = colors.outline,
+            minVisualHeight = 32.dp,
+            textStyle = pillTextStyle,
+            contentPadding = pillPadding,
+        )
+        CompactPillButton(
+            text = "Skip",
+            onClick = { onDecide(ExistingName.SKIP) },
+            modifier = Modifier.testTag("decide_skip_$itemName"),
+            containerColor = colors.surfaceContainer,
+            contentColor = colors.onSurface,
+            borderColor = colors.outline,
+            minVisualHeight = 32.dp,
+            textStyle = pillTextStyle,
+            contentPadding = pillPadding,
+        )
+    }
 
 @Composable
-private fun Buttons(content: @Composable () -> Unit) {
+private fun Buttons(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     FlowRow(
-        modifier = Modifier.padding(end = 8.dp),
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) { content() }
 }
 
