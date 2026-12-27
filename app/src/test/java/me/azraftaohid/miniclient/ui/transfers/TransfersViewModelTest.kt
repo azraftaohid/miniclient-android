@@ -200,9 +200,40 @@ class TransfersViewModelTest {
         kind: TransferKind = TransferKind.DOWNLOAD_FILE,
         message: String? = null,
         progress: TransferProgress? = null,
+        size: Long? = 2_048,
+        server: String? = null,
     ) = TransferRow(
-        TransferItem("1", "a", RemotePath.ROOT, kind, "x", state, message, size = 2_048), progress, server = null,
+        TransferItem("1", "a", RemotePath.ROOT, kind, "x", state, message, size = size), progress, server = server,
     )
+
+    @Test
+    fun `status and metadata are separated cleanly`() {
+        val completedDownload = row(TransferState.COMPLETED, TransferKind.DOWNLOAD_FILE, server = "NAS")
+        assertEquals("Saved to Downloads/MiniClient", completedDownload.status)
+        assertEquals("2.0 KiB • NAS", completedDownload.meta)
+
+        val completedUpload = row(TransferState.COMPLETED, TransferKind.UPLOAD, server = "NAS")
+        assertEquals("Uploaded", completedUpload.status)
+        assertEquals("2.0 KiB • NAS", completedUpload.meta)
+
+        for (state in listOf(
+            TransferState.NEEDS_DECISION,
+            TransferState.CANCELLED,
+            TransferState.PAUSED,
+            TransferState.QUEUED,
+        )) {
+            assertEquals("$state", "2.0 KiB • NAS", row(state, server = "NAS").meta)
+        }
+
+        assertEquals("NAS", row(TransferState.FAILED, size = null, server = "NAS").meta)
+        assertNull(row(TransferState.FAILED, size = null, server = null).meta)
+
+        val half = TransferProgress(1_024, 2_048, bytesPerSecond = 512)
+        for (state in listOf(TransferState.RUNNING, TransferState.HASHING)) {
+            assertEquals("$state with server", "NAS", row(state, progress = half, server = "NAS").meta)
+            assertNull("$state without server", row(state, progress = half, server = null).meta)
+        }
+    }
 
     @Test
     fun `progress shows amount and speed`() {

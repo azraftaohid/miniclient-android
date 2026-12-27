@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +70,7 @@ import me.azraftaohid.miniclient.ui.common.EmptyState
 import me.azraftaohid.miniclient.ui.common.ExpressiveCard
 import me.azraftaohid.miniclient.ui.common.TonalCircleIconButton
 import me.azraftaohid.miniclient.ui.theme.MiniClientTheme
+import me.azraftaohid.miniclient.ui.theme.UiFontFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -207,6 +209,7 @@ private fun TransferCard(row: TransferRow, viewModel: TransfersViewModel) {
         TransferState.FAILED -> colors.error
         else -> colors.onSurfaceVariant
     }
+    val isHighlightedStatus = item.state == TransferState.NEEDS_DECISION || item.state == TransferState.FAILED
     val hasTrailingIcons = row.canRetry || row.canCancel || row.canOpen
     val isDecision = item.state == TransferState.NEEDS_DECISION
     val contentEndPadding = if (hasTrailingIcons) 8.dp else 0.dp
@@ -235,11 +238,27 @@ private fun TransferCard(row: TransferRow, viewModel: TransfersViewModel) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        listOfNotNull(row.status, row.server).joinToString(" • "),
-                        style = MaterialTheme.typography.bodySmall,
+                        row.status,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (isHighlightedStatus) FontWeight.Medium else FontWeight.Normal,
+                        ),
                         color = statusColor,
                         modifier = Modifier.testTag("status_${item.name}"),
                     )
+                    row.meta?.let { meta ->
+                        Text(
+                            meta,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = UiFontFamily,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                            ),
+                            color = colors.onSurfaceVariant.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("meta_${item.name}"),
+                        )
+                    }
                 }
                 if (row.canOpen) {
                     TonalCircleIconButton(
@@ -250,16 +269,12 @@ private fun TransferCard(row: TransferRow, viewModel: TransfersViewModel) {
                         containerColor = colors.primaryContainer,
                         contentColor = colors.onPrimaryContainer,
                         borderColor = palette.primaryBorder,
-                        visualSize = 34.dp,
-                        iconSize = 17.dp,
                     )
                     TonalCircleIconButton(
                         onClick = { viewModel.use(item, FileUse.SHARE) },
                         contentDescription = "Share ${item.name}",
                         icon = Icons.Filled.Share,
                         modifier = Modifier.testTag("share_${item.name}"),
-                        visualSize = 34.dp,
-                        iconSize = 17.dp,
                     )
                 }
                 if (row.canRetry) {
@@ -269,8 +284,6 @@ private fun TransferCard(row: TransferRow, viewModel: TransfersViewModel) {
                         contentDescription = label,
                         icon = Icons.Filled.Refresh,
                         modifier = Modifier.testTag("retry_${item.name}"),
-                        visualSize = 34.dp,
-                        iconSize = 17.dp,
                     )
                 }
                 if (row.canCancel) {
@@ -279,8 +292,6 @@ private fun TransferCard(row: TransferRow, viewModel: TransfersViewModel) {
                         contentDescription = "Cancel ${item.name}",
                         icon = Icons.Filled.Close,
                         modifier = Modifier.testTag("cancel_${item.name}"),
-                        visualSize = 34.dp,
-                        iconSize = 17.dp,
                     )
                 }
             }

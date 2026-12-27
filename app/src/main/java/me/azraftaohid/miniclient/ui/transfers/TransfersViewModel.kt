@@ -67,11 +67,16 @@ internal data class TransferRow(val item: TransferItem, val progress: TransferPr
             TransferState.WAITING_FOR_NETWORK -> "Waiting for the network"
             TransferState.PAUSED -> "Waiting"
             TransferState.NEEDS_DECISION -> "Waiting for your decision"
-            TransferState.COMPLETED ->
-                listOfNotNull(if (isDownload) "Saved to Downloads/MiniClient" else "Uploaded", size).joinToString(" • ")
+            TransferState.COMPLETED -> if (isDownload) "Saved to Downloads/MiniClient" else "Uploaded"
             TransferState.FAILED -> "Failed"
             TransferState.CANCELLED -> "Cancelled"
         }
+
+    /** Size and server shown on a separate metadata line below [status]. */
+    val meta: String?
+        get() = listOfNotNull(size.takeIf { progress == null }, server)
+            .joinToString(" • ")
+            .ifEmpty { null }
 
     /** Why it is waiting or has failed, or what the user should know about how it was completed. */
     val message: String?
