@@ -3,6 +3,7 @@ package me.azraftaohid.miniclient.ui.browse
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isSelected
@@ -23,6 +24,7 @@ import me.azraftaohid.miniclient.MiniClientApp
 import me.azraftaohid.miniclient.core.Scheme
 import me.azraftaohid.miniclient.core.ServerAddress
 import me.azraftaohid.miniclient.servers.ServerProfile
+import me.azraftaohid.miniclient.storage.BrowseDensity
 import me.azraftaohid.miniclient.storage.Settings
 import me.azraftaohid.miniclient.ui.MiniClientUi
 import mockwebserver3.Dispatcher
@@ -31,6 +33,8 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -227,6 +231,68 @@ class BrowseTest {
         click("browse_up")
         waitForDepth(0)
         assertEquals(atRoot, boundsOf("d40"))
+    }
+
+    @Test
+    fun itemDensityChangesRowHeightKeepsScrollAndSyncsWithSettings() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForDepth(0)
+            scrollTo("d35")
+            val requestsBefore = server.requestCount
+            val defaultHeight = boundsOf("d35").height
+
+            click("sort_button")
+            waitFor(hasTestTag("density_compact"))
+            waitFor(hasTestTag("density_default"))
+            waitFor(hasTestTag("density_comfortable"))
+            compose.onNode(hasTestTag("density_default")).assertIsSelected()
+
+            click("density_compact")
+            waitFor(hasTestTag("entry_d35"))
+            assertFalse("Switching density must not jump back to top", exists(hasTestTag("entry_d00")))
+            compose.onNode(hasTestTag("entry_d35")).assertHeightIsAtLeast(48.dp)
+            val compactHeight = boundsOf("d35").height
+            compose.waitUntil(TIMEOUT) {
+                runBlocking { app.graph.settings.settings.first().browseDensity == BrowseDensity.COMPACT }
+            }
+
+            click("sort_button")
+            waitFor(hasTestTag("density_compact") and isSelected())
+            click("density_comfortable")
+            waitFor(hasTestTag("entry_d35"))
+            assertFalse("Switching density must not jump back to top", exists(hasTestTag("entry_d00")))
+            val comfortableHeight = boundsOf("d35").height
+            compose.waitUntil(TIMEOUT) {
+                runBlocking { app.graph.settings.settings.first().browseDensity == BrowseDensity.COMFORTABLE }
+            }
+
+            assertTrue(
+                "Expected compact ($compactHeight) < default ($defaultHeight) < comfortable ($comfortableHeight)",
+                compactHeight < defaultHeight && defaultHeight < comfortableHeight,
+            )
+            assertEquals("Switching density must not reload the folder", requestsBefore, server.requestCount)
+
+            click("entry_d35")
+            waitForDepth(1)
+
+            click("nav_settings")
+            waitFor(hasTestTag("settings_list"))
+            compose.onNode(hasTestTag("settings_list")).performScrollToNode(hasTestTag("density_comfortable"))
+            waitFor(hasTestTag("density_comfortable") and isSelected())
+
+            compose.onNode(hasTestTag("settings_list")).performScrollToNode(hasTestTag("density_compact"))
+            click("density_compact")
+            waitFor(hasTestTag("density_compact") and isSelected())
+            compose.waitUntil(TIMEOUT) {
+                runBlocking { app.graph.settings.settings.first().browseDensity == BrowseDensity.COMPACT }
+            }
+
+            click("nav_browse")
+            waitForDepth(1)
+            assertEquals(compactHeight, boundsOf("d01").height, 1f)
+            click("sort_button")
+            waitFor(hasTestTag("density_compact") and isSelected())
+        }
     }
 
     private companion object {

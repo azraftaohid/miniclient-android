@@ -236,7 +236,7 @@ class TouchTargetTest {
         check("Folder", "filter_toggle", "sort_button", "browse_refresh", "folder_actions", "menu_notes.txt")
 
         click("sort_button")
-        check("Sort menu", "sort_name")
+        check("Sort menu", "sort_name", "density_compact", "density_default", "density_comfortable")
         click("sort_name")
 
         click("filter_toggle")
@@ -316,7 +316,7 @@ class TouchTargetTest {
         click("nav_settings")
         waitFor("settings_list")
         check("Settings")
-        for (tag in listOf("folders_first", "line_numbers", "open_licenses")) {
+        for (tag in listOf("folders_first", "density_compact", "density_default", "density_comfortable", "line_numbers", "open_licenses")) {
             compose.onNode(hasTestTag("settings_list")).performScrollToNode(hasTestTag(tag))
             check("Settings", tag)
         }

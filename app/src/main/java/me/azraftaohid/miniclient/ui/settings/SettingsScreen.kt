@@ -389,13 +389,14 @@ private val previewEntries = listOf(
 @Composable
 private fun DensityPreview(density: BrowseDensity) {
     val colors = MaterialTheme.colorScheme
+    val containerRadius = if (density == BrowseDensity.COMPACT) 24.dp else 28.dp
     ExpressiveCard(
         modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(containerRadius),
         containerColor = colors.background,
         borderColor = colors.outlineVariant,
     ) {
-        Column(Modifier.padding(10.dp)) {
+        Column(Modifier.padding(8.dp)) {
             previewEntries.forEachIndexed { index, entry ->
                 EntryRowPreview(
                     entry = entry,
