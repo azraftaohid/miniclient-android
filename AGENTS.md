@@ -147,7 +147,7 @@ Blueprint §5 and §6 have the full list. A mistake here leaks a password or los
 
 - **Passwords** are stored only encrypted, in `noBackupFilesDir`. They never appear in server files, drafts, the transfer queue, routes, links or logs (`INV-1`). Backups contain only the server list and settings (`INV-9`).
 - **Requests** carry the password only to the exact scheme, host and port of the server (`INV-2`). The first request to a new or changed address has none (`INV-5`). OkHttp's own redirects stay off, and HTTPS never becomes HTTP (`INV-3`).
-- **Certificates** are approved one at a time, for one server (`INV-4`). Never trust all certificates, and add no domain rules to the network security configuration.
+- **Certificates** for saved servers validate against system CAs, Android's User CAs (when enabled), or user-imported custom CAs (stored in `noBackupFilesDir`) with full hostname verification, falling back to per-server TOFU approval (`INV-4`). External requests (`HttpClients.external`) use system CAs only. Never trust all certificates, and add no domain rules to the network security configuration.
 - **Changes on the server** never follow redirects. They succeed only with a `303` that returns the random `Referer`, or after reading the result back (`B-2`, `INV-14`). Every upload sends `X-File-Hash` (`INV-15`).
 - **Deletes** happen only in the cases listed in `INV-12`.
 - **File content** is accepted only with a `Content-Disposition` header (`INV-19`), and size limits apply while reading (`INV-27`).

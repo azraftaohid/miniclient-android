@@ -18,6 +18,7 @@ enum class BrowseDensity { COMPACT, DEFAULT, COMFORTABLE }
  * @property startupServerId used only with [StartupBehavior.SPECIFIC_SERVER]. The server may have been deleted.
  * @property sorting how folders are sorted when they are opened
  * @property browseDensity how tightly folder listings are spaced in the Browse tab
+ * @property trustUserCertificates whether saved servers trust CA certificates installed in Android's User CA store
  */
 @Serializable
 data class Settings(
@@ -28,6 +29,7 @@ data class Settings(
     val browseDensity: BrowseDensity = BrowseDensity.DEFAULT,
     val wordWrap: Boolean = false,
     val lineNumbers: Boolean = true,
+    val trustUserCertificates: Boolean = true,
 )
 
 /** The user's settings. They are part of backups (`INV-9`). */

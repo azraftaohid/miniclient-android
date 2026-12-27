@@ -88,6 +88,43 @@ class TlsContractTest(private val version: MiniserveVersion) {
     }
 
     @Test
+    fun `rotating a server certificate under the same custom CA succeeds`() {
+        val customCa = serverCertificate().certificateAuthority(0).commonName("Homelab CA").build()
+        val leaf1 = serverCertificate().signedBy(customCa).commonName("nas")
+            .addSubjectAlternativeName("127.0.0.1").build()
+        val leaf2 = serverCertificate().signedBy(customCa).commonName("nas")
+            .addSubjectAlternativeName("127.0.0.1").build()
+
+        val clients = HttpClients()
+        clients.updateAdditionalAuthorities(listOf(customCa.certificate))
+
+        start(leaf1).use { server ->
+            runBlocking {
+                val api = MiniserveApi(clients, server.access())
+                assertEquals(listOf("a.txt"), api.openAddress().asFolder().entries.map { it.name })
+                assertEquals("hello\n", api.readFile(pathOf("a.txt"), 100).bytes.decodeToString())
+                assertFalse(api.usedApprovedCertificate)
+            }
+        }
+
+        // Rotate to a brand new leaf cert signed by the same custom CA, even with a stale pin from leaf1.
+        start(leaf2).use { server ->
+            runBlocking {
+                val api = MiniserveApi(clients, server.access().copy(approvedCertificate = leaf1.approved()))
+                assertEquals(listOf("a.txt"), api.openAddress().asFolder().entries.map { it.name })
+                assertEquals("hello\n", api.readFile(pathOf("a.txt"), 100).bytes.decodeToString())
+                assertFalse(api.usedApprovedCertificate)
+            }
+            // Removing the custom CA immediately rejects the rotated certificate.
+            clients.updateAdditionalAuthorities(emptyList())
+            assertEquals(
+                ServerError.UntrustedCertificate(leaf2.approved().details),
+                serverErrorOf { MiniserveApi(clients, server.access()).openAddress() },
+            )
+        }
+    }
+
+    @Test
     fun `a server without HTTPS presents no certificate`() {
         MiniserveProcess.start(version, folder.root).use { server ->
             val plain = server.access()

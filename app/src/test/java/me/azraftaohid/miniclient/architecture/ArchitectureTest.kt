@@ -52,7 +52,7 @@ class ArchitectureTest {
     fun `servers uses protocol only in ServerConnector or to describe access`() {
         allows(
             "servers/ServerStore.kt", "$ROOT.core.ServerAddress", "$ROOT.storage.JsonStore",
-            "$ROOT.protocol.ServerAccess", "$ROOT.protocol.ApprovedCertificate",
+            "$ROOT.protocol.ServerAccess", "$ROOT.protocol.ApprovedCertificate", "$ROOT.protocol.CertificateAuthority",
         )
         forbids(
             "servers/ServerStore.kt", "$ROOT.protocol.MiniserveApi", "$ROOT.protocol.*", "android.content.Context",

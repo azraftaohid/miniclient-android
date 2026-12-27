@@ -190,11 +190,12 @@ sealed interface ServerError {
 class ServerException(val error: ServerError, cause: Throwable? = null) : IOException(error.message, cause)
 
 /**
- * What the user compares before approving a certificate.
+ * What the user compares before approving or importing a certificate.
  *
  * @property name whom the certificate was issued to
  * @property issuer who issued it. A self-signed certificate names itself.
  * @property sha256 the fingerprint, as pairs of hex digits
+ * @property isCertificateAuthority whether the X.509 basicConstraints extension marks this as a CA
  */
 data class CertificateDetails(
     val name: String,
@@ -202,4 +203,5 @@ data class CertificateDetails(
     val sha256: String,
     val validFrom: Instant,
     val validUntil: Instant,
+    val isCertificateAuthority: Boolean = false,
 )

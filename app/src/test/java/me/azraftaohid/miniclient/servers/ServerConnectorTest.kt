@@ -291,4 +291,75 @@ class ServerConnectorTest {
         assertEquals(ServerError.ChangedCertificate(certificate.approved().details), question.problem)
         assertEquals(0, https.requestCount)
     }
+
+    @Test
+    fun `a stale leaf pin is cleared when the system CA validates the server`() {
+        val trusted = HeldCertificate.Builder().signedBy(authority)
+            .addSubjectAlternativeName("localhost").addSubjectAlternativeName("127.0.0.1").build()
+        val stalePin = HeldCertificate.Builder().commonName("old").build().approved()
+        httpsServer(trusted).use { server ->
+            // On connect: stale pin is dropped.
+            server.enqueue(folderPage())
+            val connected = connect(attempt(server.typed("https://")).copy(approvedCertificate = stalePin))
+                .expect<VerifiedServer>()
+            assertNull(connected.approvedCertificate)
+
+            // On reconnect (rotated cert): stale pin is dropped.
+            server.enqueue(folderPage())
+            val reconnected = reconnect(saved(server).copy(approvedCertificate = stalePin)).expect<VerifiedServer>()
+            assertNull(reconnected.approvedCertificate)
+
+            // On reconnect (same leaf previously pinned, now trusted by CA): pin is dropped too.
+            server.enqueue(folderPage())
+            val sameLeaf = reconnect(saved(server).copy(approvedCertificate = trusted.approved()))
+                .expect<VerifiedServer>()
+            assertNull(sameLeaf.approvedCertificate)
+        }
+    }
+
+    @Test
+    fun `a stale leaf pin is cleared when a custom CA validates the server`() {
+        val customCa = HeldCertificate.Builder().certificateAuthority(0).commonName("Homelab CA").build()
+        val leaf = HeldCertificate.Builder().signedBy(customCa)
+            .addSubjectAlternativeName("localhost").addSubjectAlternativeName("127.0.0.1").build()
+        val stalePin = HeldCertificate.Builder().commonName("old").build().approved()
+        val clients = HttpClients(trusting(authority))
+        clients.updateAdditionalAuthorities(listOf(customCa.certificate))
+        val customConnector = ServerConnector(clients)
+
+        httpsServer(leaf).use { server ->
+            server.enqueue(folderPage())
+            val connected = runBlocking {
+                customConnector.connect(attempt(server.typed("https://")).copy(approvedCertificate = stalePin))
+            }.expect<VerifiedServer>()
+            assertNull(connected.approvedCertificate)
+
+            server.enqueue(folderPage())
+            val reconnected = runBlocking {
+                customConnector.reconnect(saved(server).copy(approvedCertificate = stalePin), "secret")
+            }.expect<VerifiedServer>()
+            assertNull(reconnected.approvedCertificate)
+        }
+    }
+
+    @Test
+    fun `a leaf pin is kept when a custom-CA certificate has the wrong host name`() {
+        val customCa = HeldCertificate.Builder().certificateAuthority(0).commonName("Homelab CA").build()
+        val wrongHost = HeldCertificate.Builder().signedBy(customCa)
+            .addSubjectAlternativeName("other.example.org").build()
+        val clients = HttpClients(trusting(authority))
+        clients.updateAdditionalAuthorities(listOf(customCa.certificate))
+        val customConnector = ServerConnector(clients)
+
+        httpsServer(wrongHost).use { server ->
+            val question = runBlocking {
+                customConnector.connect(attempt(server.typed("https://")))
+            }.expect<ConnectionResult.ApproveCertificate>()
+            assertEquals(ServerError.WrongHostCertificate(server.hostName, wrongHost.approved().details), question.problem)
+
+            server.enqueue(folderPage())
+            val verified = runBlocking { customConnector.connect(question.ifApproved) }.expect<VerifiedServer>()
+            assertEquals(wrongHost.approved(), verified.approvedCertificate)
+        }
+    }
 }

@@ -21,11 +21,12 @@ class SettingsStoreTest {
         withStores { block(SettingsStore(files, folder.root.resolve("no_backup"), it)) }
 
     @Test
-    fun `names are sorted from A to Z and density is default by default`() {
+    fun `names are sorted from A to Z, density is default, and user CAs are trusted by default`() {
         val settings = withStore { it.settings.first() }
         assertEquals(Sorting(SortField.NAME, SortDirection.ASC, foldersFirst = true), settings.sorting)
         assertEquals("desc", settings.sorting.toQueryParameters()["order"])
         assertEquals(BrowseDensity.DEFAULT, settings.browseDensity)
+        assertEquals(true, settings.trustUserCertificates)
     }
 
     @Test
@@ -38,6 +39,7 @@ class SettingsStoreTest {
             browseDensity = BrowseDensity.COMFORTABLE,
             wordWrap = true,
             lineNumbers = false,
+            trustUserCertificates = false,
         )
         withStore { store -> store.update { changed } }
         assertEquals(changed, withStore { it.settings.first() })
@@ -58,11 +60,16 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun `existing settings without browse density default to default`() {
+    fun `existing settings without browse density or trustUserCertificates use defaults`() {
         files.resolve(SettingsStore.PATH).apply { parentFile?.mkdirs() }
             .writeText("""{"theme":"DARK","wordWrap":true}""")
         assertEquals(
-            Settings(theme = ThemeMode.DARK, browseDensity = BrowseDensity.DEFAULT, wordWrap = true),
+            Settings(
+                theme = ThemeMode.DARK,
+                browseDensity = BrowseDensity.DEFAULT,
+                wordWrap = true,
+                trustUserCertificates = true,
+            ),
             withStore { it.settings.first() },
         )
     }

@@ -144,7 +144,7 @@ class ServerConnector(
                 resultOf(e, settled)
             }
         }
-        return verified(attempt, page)
+        return verified(attempt, page, api.usedApprovedCertificate)
     }
 
     /**
@@ -165,7 +165,8 @@ class ServerConnector(
             isPublicHttpAccepted = true,
         )
         return try {
-            verified(attempt, open(attempt))
+            val (page, usedApproved) = open(attempt)
+            verified(attempt, page, usedApproved)
         } catch (e: ServerException) {
             if (e.error is ServerError.NowUsesHttps) {
                 ConnectionResult.Failed(e.error, attempt.address)
@@ -176,14 +177,16 @@ class ServerConnector(
     }
 
     private suspend fun sendPassword(attempt: ConnectionAttempt): ConnectionResult = try {
-        verified(attempt, open(attempt))
+        val (page, usedApproved) = open(attempt)
+        verified(attempt, page, usedApproved)
     } catch (e: ServerException) {
         resultOf(e, attempt)
     }
 
-    private suspend fun open(attempt: ConnectionAttempt): ServerPage {
+    private suspend fun open(attempt: ConnectionAttempt): Pair<ServerPage, Boolean> {
         val access = ServerAccess(attempt.address, attempt.user, attempt.password, attempt.approvedCertificate)
-        return MiniserveApi(clients.separate(), access).openAddress()
+        val api = MiniserveApi(clients.separate(), access)
+        return api.openAddress() to api.usedApprovedCertificate
     }
 
     private suspend fun resultOf(failure: ServerException, attempt: ConnectionAttempt): ConnectionResult =
@@ -199,11 +202,12 @@ class ServerConnector(
             else -> ConnectionResult.Failed(error, attempt.address)
         }
 
-    private fun verified(attempt: ConnectionAttempt, page: ServerPage) = VerifiedServer(
+    private fun verified(attempt: ConnectionAttempt, page: ServerPage, usedApproved: Boolean) = VerifiedServer(
         address = attempt.address,
         user = attempt.user,
         password = attempt.password,
-        approvedCertificate = attempt.approvedCertificate,
+        // Drop any stale leaf pin if CA trust (system, Android User CA, or imported custom CA) validated the server.
+        approvedCertificate = if (usedApproved) attempt.approvedCertificate else null,
         content = when (page) {
             is ServerPage.Folder -> ServerContent.Folder(page.listing.title)
             is ServerPage.File -> ServerContent.SingleFile(page.info.name, page.info.contentType)

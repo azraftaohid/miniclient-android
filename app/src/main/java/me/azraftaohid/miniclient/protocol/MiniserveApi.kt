@@ -117,6 +117,9 @@ class MiniserveApi(
     /** Whether the server has presented a certificate, trusted or not, and so speaks HTTPS (`A-3`). */
     val hasSeenCertificate: Boolean get() = clients.hasSeenCertificate(access)
 
+    /** Whether the connection had to rely on [ServerAccess.approvedCertificate] instead of CA trust (`INV-4`). */
+    val usedApprovedCertificate: Boolean get() = clients.usedApprovedCertificate(access)
+
     /** Finds out what the server's address leads to, without downloading a shared file. */
     suspend fun openAddress(): ServerPage = open(urlOf(access.address.path.segments))
 

@@ -57,10 +57,10 @@ internal object ArchitectureRules {
         "transfers/TransferRecoveryJob.kt",
     )
 
-    // Rule 3: `servers` builds a ServerAccess, with its approved certificate, for `HttpClients`.
-    // Apart from that, only ServerConnector uses `protocol` (rule 4).
+    // Rule 3: `servers` builds a ServerAccess, with its approved certificate, for `HttpClients`, and stores
+    // imported custom CA certificates (`CertificateAuthority`). Apart from that, only ServerConnector uses `protocol` (rule 4).
     private const val SERVER_CONNECTOR = "servers/ServerConnector.kt"
-    private val protocolTypesForServers = setOf("ServerAccess", "ApprovedCertificate")
+    private val protocolTypesForServers = setOf("ServerAccess", "ApprovedCertificate", "CertificateAuthority")
 
     private val forbiddenCode = mapOf(
         Regex("""\bLog\s*\.|\bandroid\.util\.Log\b""") to "Log",

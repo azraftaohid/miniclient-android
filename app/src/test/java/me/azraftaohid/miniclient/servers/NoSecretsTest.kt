@@ -60,6 +60,7 @@ class NoSecretsTest {
     /** Everything the app writes or puts in a route. Types inside these are found by themselves. */
     private val roots = listOf(
         ServerProfile.serializer(),
+        TrustedCertificate.serializer(),
         Settings.serializer(),
         RemoteRef.serializer(),
         TextDocument.serializer(),
