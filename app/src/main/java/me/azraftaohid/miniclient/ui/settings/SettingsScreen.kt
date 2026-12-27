@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,11 +50,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.azraftaohid.miniclient.core.SortDirection
 import me.azraftaohid.miniclient.core.SortField
 import me.azraftaohid.miniclient.core.Sorting
+import me.azraftaohid.miniclient.files.RemoteEntry
 import me.azraftaohid.miniclient.servers.ServerProfile
+import me.azraftaohid.miniclient.storage.BrowseDensity
 import me.azraftaohid.miniclient.storage.StartupBehavior
 import me.azraftaohid.miniclient.storage.ThemeMode
+import me.azraftaohid.miniclient.ui.browse.EntryRowPreview
 import me.azraftaohid.miniclient.ui.common.ExpressiveCard
 import me.azraftaohid.miniclient.ui.common.TabScreen
+import me.azraftaohid.miniclient.ui.common.groupPositionOf
 import me.azraftaohid.miniclient.ui.common.label
 import me.azraftaohid.miniclient.ui.common.labelFor
 import me.azraftaohid.miniclient.ui.theme.MonoFontFamily
@@ -119,6 +125,20 @@ private fun SettingsList(
                         onChange = { isOn -> viewModel.setSorting { it.copy(foldersFirst = isOn) } },
                         tag = "folders_first",
                     )
+                    HorizontalDivider(color = dividerColor)
+                    Text(
+                        "Item density",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Choices(
+                        BrowseDensity.entries,
+                        settings.browseDensity,
+                        { it.label },
+                        "density",
+                        viewModel::setBrowseDensity,
+                    )
+                    DensityPreview(settings.browseDensity)
                 }
             }
             item {
@@ -342,3 +362,48 @@ private val ThemeMode.label: String
         ThemeMode.LIGHT -> "Squirrel Light"
         ThemeMode.DARK -> "Ayu Dark"
     }
+
+private val previewEntries = listOf(
+    RemoteEntry(
+        name = "docs",
+        isFolder = true,
+        size = null,
+        modified = "3 days ago",
+        isSymlink = false,
+        symlinkTarget = null,
+        canDelete = false,
+        link = "",
+    ),
+    RemoteEntry(
+        name = "image.png",
+        isFolder = false,
+        size = "65.4 KiB",
+        modified = "3 days ago",
+        isSymlink = false,
+        symlinkTarget = null,
+        canDelete = false,
+        link = "",
+    ),
+)
+
+@Composable
+private fun DensityPreview(density: BrowseDensity) {
+    val colors = MaterialTheme.colorScheme
+    ExpressiveCard(
+        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+        shape = RoundedCornerShape(20.dp),
+        containerColor = colors.background,
+        borderColor = colors.outlineVariant,
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            previewEntries.forEachIndexed { index, entry ->
+                EntryRowPreview(
+                    entry = entry,
+                    position = groupPositionOf(index, previewEntries.size),
+                    density = density,
+                    size = entry.size,
+                )
+            }
+        }
+    }
+}

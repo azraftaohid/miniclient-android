@@ -212,6 +212,7 @@ private fun FolderList(
             EntryRow(
                 entry = entry,
                 position = groupPositionOf(index, entries.size),
+                density = state.density,
                 size = if (entry.isFolder) state.folderSizes[entry.name] else entry.size,
                 onClick = { if (entry.isFolder) navigation.openFolder(path) else navigation.openFile(path) },
                 onCopyLink = { copy("Link", entry.link) },

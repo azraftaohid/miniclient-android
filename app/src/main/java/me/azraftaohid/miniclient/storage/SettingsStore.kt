@@ -11,9 +11,13 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** What the app opens when it starts. */
 enum class StartupBehavior { LAST_OPENED, SPECIFIC_SERVER, SERVERS_TAB }
 
+/** How tightly folder listings are spaced in the Browse tab. */
+enum class BrowseDensity { COMPACT, DEFAULT, COMFORTABLE }
+
 /**
  * @property startupServerId used only with [StartupBehavior.SPECIFIC_SERVER]. The server may have been deleted.
  * @property sorting how folders are sorted when they are opened
+ * @property browseDensity how tightly folder listings are spaced in the Browse tab
  */
 @Serializable
 data class Settings(
@@ -21,6 +25,7 @@ data class Settings(
     val startup: StartupBehavior = StartupBehavior.LAST_OPENED,
     val startupServerId: String? = null,
     val sorting: Sorting = Sorting(),
+    val browseDensity: BrowseDensity = BrowseDensity.DEFAULT,
     val wordWrap: Boolean = false,
     val lineNumbers: Boolean = true,
 )

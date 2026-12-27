@@ -16,6 +16,7 @@ import me.azraftaohid.miniclient.core.SortField
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.servers.ServerStore
+import me.azraftaohid.miniclient.storage.BrowseDensity
 import me.azraftaohid.miniclient.storage.Settings
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.StartupBehavior
@@ -60,12 +61,14 @@ class SettingsViewModelTest {
             viewModel.setTheme(ThemeMode.DARK)
             viewModel.setSorting { it.copy(field = SortField.SIZE) }
             viewModel.setSorting { it.copy(direction = SortDirection.DESC) }
+            viewModel.setBrowseDensity(BrowseDensity.COMPACT)
             viewModel.setWordWrap(true)
             viewModel.setLineNumbers(false)
             viewModel.awaitSettings(
                 Settings(
                     theme = ThemeMode.DARK,
                     sorting = Sorting(SortField.SIZE, SortDirection.DESC),
+                    browseDensity = BrowseDensity.COMPACT,
                     wordWrap = true,
                     lineNumbers = false,
                 ),

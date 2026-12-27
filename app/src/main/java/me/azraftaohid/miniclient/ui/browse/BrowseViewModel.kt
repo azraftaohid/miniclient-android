@@ -34,6 +34,8 @@ import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.servers.ServerSaver
 import me.azraftaohid.miniclient.servers.ServerStore
 import me.azraftaohid.miniclient.servers.VerifiedServer
+import me.azraftaohid.miniclient.storage.BrowseDensity
+import me.azraftaohid.miniclient.storage.Settings
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.transfers.TransferEngine
 import me.azraftaohid.miniclient.transfers.TransferKind
@@ -80,6 +82,7 @@ data class BrowseFailure(val error: ServerError, val address: ServerAddress)
  * @property page stays visible while it is loaded again, and if that fails
  * @property pageSorting how the server sorted [page]
  * @property sorting what the user chose, or null until it has been read
+ * @property density how tightly folder entries are laid out
  * @property filter null while the filter bar is closed
  * @property question what the user has to decide before the folder can be loaded
  * @property folderSizes by name, if the server calculates them (`R-7`)
@@ -94,6 +97,7 @@ data class BrowseState(
     val page: RemotePage? = null,
     val pageSorting: Sorting? = null,
     val sorting: Sorting? = null,
+    val density: BrowseDensity = BrowseDensity.DEFAULT,
     val filter: String? = null,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -148,6 +152,7 @@ class BrowseViewModel(
         if (serverId != null) {
             viewModelScope.launch { followServer(serverId) }
             viewModelScope.launch { followSorting() }
+            viewModelScope.launch { followDensity() }
             viewModelScope.launch {
                 files.changedFolders.collect { changed ->
                     val path = current.value.path
@@ -173,6 +178,10 @@ class BrowseViewModel(
         current.update { it.copy(sorting = new) }
         // The app puts folders first by itself.
         if (old?.field != new.field || old.direction != new.direction) load()
+    }
+
+    private suspend fun followDensity() = settings.settings.map { it.browseDensity }.distinctUntilChanged().collect { new ->
+        current.update { it.copy(density = new) }
     }
 
     // Loading
@@ -458,12 +467,16 @@ class BrowseViewModel(
         if (files.isNotEmpty()) uploads.start(files, RemoteRef(serverId ?: return, folder.path), names)
     }
 
-    // Sorting and filtering
+    // Sorting, density and filtering
 
-    fun setSorting(change: (Sorting) -> Sorting) {
+    fun setSorting(change: (Sorting) -> Sorting) = updateSettings { it.copy(sorting = change(it.sorting)) }
+
+    fun setDensity(density: BrowseDensity) = updateSettings { it.copy(browseDensity = density) }
+
+    private fun updateSettings(change: (Settings) -> Settings) {
         viewModelScope.launch {
             try {
-                settings.update { it.copy(sorting = change(it.sorting)) }
+                settings.update(change)
             } catch (e: ServerException) {
                 current.update { state ->
                     state.copy(failure = state.server?.let { BrowseFailure(e.error, it.address) } ?: state.failure)

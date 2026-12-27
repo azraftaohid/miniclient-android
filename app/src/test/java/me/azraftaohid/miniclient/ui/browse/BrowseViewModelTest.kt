@@ -24,6 +24,7 @@ import me.azraftaohid.miniclient.protocol.trusting
 import me.azraftaohid.miniclient.servers.ConnectionResult
 import me.azraftaohid.miniclient.servers.PasswordStore
 import me.azraftaohid.miniclient.servers.passwordNeeded
+import me.azraftaohid.miniclient.storage.BrowseDensity
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.whileFull
 import me.azraftaohid.miniclient.ui.common.nameProblem
@@ -200,6 +201,23 @@ class BrowseViewModelTest {
     }
 
     @Test
+    fun `density is observed and saved without reloading the folder`() {
+        save()
+        http.serve { rootPage }
+        val viewModel = open()
+        assertEquals(BrowseDensity.DEFAULT, viewModel.awaitLoaded().density)
+
+        viewModel.setDensity(BrowseDensity.COMPACT)
+        assertEquals(BrowseDensity.COMPACT, viewModel.await { it.density == BrowseDensity.COMPACT }.density)
+        assertEquals(BrowseDensity.COMPACT, runBlocking { settings.settings.first() }.browseDensity)
+
+        // The settings screen can change it too.
+        runBlocking { settings.update { it.copy(browseDensity = BrowseDensity.COMFORTABLE) } }
+        assertEquals(BrowseDensity.COMFORTABLE, viewModel.await { it.density == BrowseDensity.COMFORTABLE }.density)
+        assertEquals(1, http.requestCount)
+    }
+
+    @Test
     fun `an empty filter always shows everything, and no filter needs a request`() {
         save()
         http.serve { rootPage }
@@ -335,6 +353,14 @@ class BrowseViewModelTest {
         }
         assertEquals(Sorting(), viewModel.state.value.sorting)
         assertNotNull(viewModel.state.value.page)
+
+        viewModel.refresh()
+        assertNull(viewModel.await { !it.isLoading && it.failure == null }.failure)
+        folder.root.resolve(SettingsStore.PATH).whileFull {
+            viewModel.setDensity(BrowseDensity.COMPACT)
+            assertEquals(ServerError.CannotStore, viewModel.await { it.failure != null }.failure?.error)
+        }
+        assertEquals(BrowseDensity.DEFAULT, viewModel.state.value.density)
     }
 
     @Test

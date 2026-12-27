@@ -2,6 +2,7 @@ package me.azraftaohid.miniclient.ui.common
 
 import me.azraftaohid.miniclient.core.SortDirection
 import me.azraftaohid.miniclient.core.SortField
+import me.azraftaohid.miniclient.storage.BrowseDensity
 
 internal val SortField.label: String
     get() = when (this) {
@@ -19,3 +20,10 @@ internal fun SortDirection.labelFor(field: SortField): String {
         SortField.DATE -> if (isAscending) "Oldest first" else "Newest first"
     }
 }
+
+internal val BrowseDensity.label: String
+    get() = when (this) {
+        BrowseDensity.COMPACT -> "Compact"
+        BrowseDensity.DEFAULT -> "Default"
+        BrowseDensity.COMFORTABLE -> "Comfortable"
+    }

@@ -59,8 +59,10 @@ import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.SortDirection
 import me.azraftaohid.miniclient.core.SortField
 import me.azraftaohid.miniclient.core.Sorting
+import me.azraftaohid.miniclient.storage.BrowseDensity
 import me.azraftaohid.miniclient.ui.common.label
 import me.azraftaohid.miniclient.ui.common.labelFor
+import me.azraftaohid.miniclient.ui.theme.UiFontFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,7 +108,7 @@ internal fun BrowseTopBar(state: BrowseState, viewModel: BrowseViewModel, onOpen
                         Icon(Icons.Filled.Search, contentDescription = label)
                     }
                 }
-                state.sorting?.let { SortMenu(it, viewModel::setSorting) }
+                state.sorting?.let { SortMenu(it, state.density, viewModel::setSorting, viewModel::setDensity) }
                 IconButton(viewModel::refresh, Modifier.testTag("browse_refresh")) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
                 }
@@ -116,12 +118,17 @@ internal fun BrowseTopBar(state: BrowseState, viewModel: BrowseViewModel, onOpen
 }
 
 @Composable
-private fun SortMenu(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit) {
+private fun SortMenu(
+    sorting: Sorting,
+    density: BrowseDensity,
+    onChange: ((Sorting) -> Sorting) -> Unit,
+    onDensityChange: (BrowseDensity) -> Unit,
+) {
     var isOpen by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
 
     @Composable
-    fun Option(text: String, isSelected: Boolean, tag: String, change: (Sorting) -> Sorting) {
+    fun Option(text: String, isSelected: Boolean, tag: String, onClick: () -> Unit) {
         DropdownMenuItem(
             text = { Text(text) },
             leadingIcon = {
@@ -133,7 +140,7 @@ private fun SortMenu(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit)
             },
             onClick = {
                 isOpen = false
-                onChange(change)
+                onClick()
             },
             modifier = Modifier.semantics { selected = isSelected }.testTag(tag),
         )
@@ -141,7 +148,7 @@ private fun SortMenu(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit)
 
     Box {
         IconButton({ isOpen = true }, Modifier.testTag("sort_button")) {
-            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort")
+            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort and view")
         }
         DropdownMenu(
             expanded = isOpen,
@@ -150,7 +157,9 @@ private fun SortMenu(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit)
             containerColor = colors.surfaceContainer,
         ) {
             SortField.entries.forEach { field ->
-                Option(field.label, field == sorting.field, "sort_${field.name.lowercase()}") { it.copy(field = field) }
+                Option(field.label, field == sorting.field, "sort_${field.name.lowercase()}") {
+                    onChange { it.copy(field = field) }
+                }
             }
             HorizontalDivider(color = colors.outlineVariant)
             SortDirection.entries.forEach { direction ->
@@ -159,11 +168,25 @@ private fun SortMenu(sorting: Sorting, onChange: ((Sorting) -> Sorting) -> Unit)
                     "$name (${direction.labelFor(sorting.field)})",
                     direction == sorting.direction,
                     "order_${direction.name.lowercase()}",
-                ) { it.copy(direction = direction) }
+                ) { onChange { it.copy(direction = direction) } }
             }
             HorizontalDivider(color = colors.outlineVariant)
             Option("Folders first", sorting.foldersFirst, "sort_folders_first") {
-                it.copy(foldersFirst = !sorting.foldersFirst)
+                onChange { it.copy(foldersFirst = !sorting.foldersFirst) }
+            }
+            HorizontalDivider(color = colors.outlineVariant)
+            Text(
+                "Item density",
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = UiFontFamily),
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            BrowseDensity.entries.forEach { option ->
+                Option(
+                    option.label,
+                    option == density,
+                    "density_${option.name.lowercase()}",
+                ) { onDensityChange(option) }
             }
         }
     }

@@ -21,10 +21,11 @@ class SettingsStoreTest {
         withStores { block(SettingsStore(files, folder.root.resolve("no_backup"), it)) }
 
     @Test
-    fun `names are sorted from A to Z by default`() {
-        val sorting = withStore { it.settings.first() }.sorting
-        assertEquals(Sorting(SortField.NAME, SortDirection.ASC, foldersFirst = true), sorting)
-        assertEquals("desc", sorting.toQueryParameters()["order"])
+    fun `names are sorted from A to Z and density is default by default`() {
+        val settings = withStore { it.settings.first() }
+        assertEquals(Sorting(SortField.NAME, SortDirection.ASC, foldersFirst = true), settings.sorting)
+        assertEquals("desc", settings.sorting.toQueryParameters()["order"])
+        assertEquals(BrowseDensity.DEFAULT, settings.browseDensity)
     }
 
     @Test
@@ -34,6 +35,7 @@ class SettingsStoreTest {
             startup = StartupBehavior.SPECIFIC_SERVER,
             startupServerId = "a",
             sorting = Sorting(SortField.DATE, SortDirection.DESC, foldersFirst = false),
+            browseDensity = BrowseDensity.COMFORTABLE,
             wordWrap = true,
             lineNumbers = false,
         )
@@ -45,9 +47,22 @@ class SettingsStoreTest {
     @Test
     fun `a choice that this version does not know becomes the default, and the others stay`() {
         files.resolve(SettingsStore.PATH).apply { parentFile?.mkdirs() }
-            .writeText("""{"theme":"SEPIA","startup":"SERVERS_TAB","sorting":{"field":"OWNER"},"wordWrap":true}""")
+            .writeText(
+                """{"theme":"SEPIA","startup":"SERVERS_TAB","sorting":{"field":"OWNER"},""" +
+                    """"browseDensity":"ULTRA","wordWrap":true}""",
+            )
         assertEquals(
-            Settings(startup = StartupBehavior.SERVERS_TAB, wordWrap = true),
+            Settings(startup = StartupBehavior.SERVERS_TAB, browseDensity = BrowseDensity.DEFAULT, wordWrap = true),
+            withStore { it.settings.first() },
+        )
+    }
+
+    @Test
+    fun `existing settings without browse density default to default`() {
+        files.resolve(SettingsStore.PATH).apply { parentFile?.mkdirs() }
+            .writeText("""{"theme":"DARK","wordWrap":true}""")
+        assertEquals(
+            Settings(theme = ThemeMode.DARK, browseDensity = BrowseDensity.DEFAULT, wordWrap = true),
             withStore { it.settings.first() },
         )
     }

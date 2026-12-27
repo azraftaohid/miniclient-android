@@ -16,6 +16,7 @@ import me.azraftaohid.miniclient.core.ServerException
 import me.azraftaohid.miniclient.core.Sorting
 import me.azraftaohid.miniclient.servers.ServerProfile
 import me.azraftaohid.miniclient.servers.ServerStore
+import me.azraftaohid.miniclient.storage.BrowseDensity
 import me.azraftaohid.miniclient.storage.Settings
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.StartupBehavior
@@ -49,6 +50,8 @@ class SettingsViewModel(private val store: SettingsStore, private val servers: S
     fun setStartupServer(id: String) = update { it.copy(startupServerId = id) }
 
     fun setSorting(change: (Sorting) -> Sorting) = update { it.copy(sorting = change(it.sorting)) }
+
+    fun setBrowseDensity(density: BrowseDensity) = update { it.copy(browseDensity = density) }
 
     fun setWordWrap(isOn: Boolean) = update { it.copy(wordWrap = isOn) }
 
