@@ -132,6 +132,14 @@ private fun SettingsList(
                         tag = "folders_first",
                     )
                     HorizontalDivider(color = dividerColor)
+                    SwitchRow(
+                        title = "Hide dotfiles",
+                        text = "Hide files and folders starting with a dot when the server lists them",
+                        isOn = settings.hideDotfiles,
+                        onChange = viewModel::setHideDotfiles,
+                        tag = "hide_dotfiles",
+                    )
+                    HorizontalDivider(color = dividerColor)
                     Text(
                         "Item density",
                         style = MaterialTheme.typography.labelLarge,

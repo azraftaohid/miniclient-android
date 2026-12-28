@@ -118,7 +118,7 @@ fun BrowseScreen(
 private fun StartAtTopOfNewOrder(state: BrowseState, listState: LazyListState) {
     if (state.page == null) return
     val order = "${state.pageSorting?.field} ${state.pageSorting?.direction} ${state.sorting?.foldersFirst} " +
-        state.filter.orEmpty().trim()
+        "${state.hideDotfiles} " + state.filter.orEmpty().trim()
     // Saved, so that returning to the folder does not count as a new order.
     var lastOrder by rememberSaveable { mutableStateOf(order) }
     LaunchedEffect(order) {
@@ -196,7 +196,7 @@ private fun FolderList(
     onDelete: (RemoteEntry) -> Unit,
 ) {
     val copy = rememberCopier()
-    val entries = remember(folder, state.filter, state.sorting) { state.visibleEntries() }
+    val entries = remember(folder, state.filter, state.sorting, state.hideDotfiles) { state.visibleEntries() }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag("browse_list"),
@@ -223,8 +223,14 @@ private fun FolderList(
         }
         if (entries.isEmpty()) {
             item(contentType = "empty") {
+                val dotfileCount = state.dotfileCount
+                val emptyMessage = when {
+                    folder.entries.isEmpty() -> "This folder is empty."
+                    state.filter.orEmpty().trim().isNotEmpty() -> "Nothing here matches \"${state.filter}\"."
+                    else -> "$dotfileCount hidden ${if (dotfileCount == 1) "dotfile" else "dotfiles"} in this folder."
+                }
                 Text(
-                    if (folder.entries.isEmpty()) "This folder is empty." else "Nothing here matches \"${state.filter}\".",
+                    emptyMessage,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(20.dp).testTag("browse_empty"),

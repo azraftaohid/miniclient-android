@@ -108,7 +108,17 @@ internal fun BrowseTopBar(state: BrowseState, viewModel: BrowseViewModel, onOpen
                         Icon(Icons.Filled.Search, contentDescription = label)
                     }
                 }
-                state.sorting?.let { SortMenu(it, state.density, viewModel::setSorting, viewModel::setDensity) }
+                state.sorting?.let {
+                    SortMenu(
+                        sorting = it,
+                        hideDotfiles = state.hideDotfiles,
+                        dotfileCount = state.dotfileCount,
+                        density = state.density,
+                        onChange = viewModel::setSorting,
+                        onHideDotfilesChange = viewModel::setHideDotfiles,
+                        onDensityChange = viewModel::setDensity,
+                    )
+                }
                 IconButton(viewModel::refresh, Modifier.testTag("browse_refresh")) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
                 }
@@ -120,8 +130,11 @@ internal fun BrowseTopBar(state: BrowseState, viewModel: BrowseViewModel, onOpen
 @Composable
 private fun SortMenu(
     sorting: Sorting,
+    hideDotfiles: Boolean,
+    dotfileCount: Int,
     density: BrowseDensity,
     onChange: ((Sorting) -> Sorting) -> Unit,
+    onHideDotfilesChange: (Boolean) -> Unit,
     onDensityChange: (BrowseDensity) -> Unit,
 ) {
     var isOpen by remember { mutableStateOf(false) }
@@ -173,6 +186,10 @@ private fun SortMenu(
             HorizontalDivider(color = colors.outlineVariant)
             Option("Folders first", sorting.foldersFirst, "sort_folders_first") {
                 onChange { it.copy(foldersFirst = !sorting.foldersFirst) }
+            }
+            val hideDotfilesLabel = if (dotfileCount > 0) "Hide dotfiles ($dotfileCount)" else "Hide dotfiles"
+            Option(hideDotfilesLabel, hideDotfiles, "hide_dotfiles") {
+                onHideDotfilesChange(!hideDotfiles)
             }
             HorizontalDivider(color = colors.outlineVariant)
             Text(

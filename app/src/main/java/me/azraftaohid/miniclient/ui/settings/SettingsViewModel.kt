@@ -65,6 +65,8 @@ class SettingsViewModel(
 
     fun setSorting(change: (Sorting) -> Sorting) = update { it.copy(sorting = change(it.sorting)) }
 
+    fun setHideDotfiles(isOn: Boolean) = update { it.copy(hideDotfiles = isOn) }
+
     fun setBrowseDensity(density: BrowseDensity) = update { it.copy(browseDensity = density) }
 
     fun setWordWrap(isOn: Boolean) = update { it.copy(wordWrap = isOn) }

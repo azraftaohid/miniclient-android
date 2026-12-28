@@ -17,6 +17,7 @@ enum class BrowseDensity { COMPACT, DEFAULT, COMFORTABLE }
 /**
  * @property startupServerId used only with [StartupBehavior.SPECIFIC_SERVER]. The server may have been deleted.
  * @property sorting how folders are sorted when they are opened
+ * @property hideDotfiles whether files and folders starting with a dot are hidden in folder listings
  * @property browseDensity how tightly folder listings are spaced in the Browse tab
  * @property trustUserCertificates whether saved servers trust CA certificates installed in Android's User CA store
  */
@@ -26,6 +27,7 @@ data class Settings(
     val startup: StartupBehavior = StartupBehavior.LAST_OPENED,
     val startupServerId: String? = null,
     val sorting: Sorting = Sorting(),
+    val hideDotfiles: Boolean = false,
     val browseDensity: BrowseDensity = BrowseDensity.DEFAULT,
     val wordWrap: Boolean = false,
     val lineNumbers: Boolean = true,

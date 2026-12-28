@@ -1,18 +1,22 @@
 package me.azraftaohid.miniclient.ui.browse
 
+import java.util.Collections
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import me.azraftaohid.miniclient.core.RemotePath
 import me.azraftaohid.miniclient.core.RemoteRef
 import me.azraftaohid.miniclient.core.ServerError
 import me.azraftaohid.miniclient.core.SortDirection
 import me.azraftaohid.miniclient.core.SortField
 import me.azraftaohid.miniclient.core.Sorting
+import me.azraftaohid.miniclient.core.TextDocument
 import me.azraftaohid.miniclient.files.RemotePage
 import me.azraftaohid.miniclient.protocol.ApprovedCertificate
 import me.azraftaohid.miniclient.protocol.HttpClients
@@ -28,6 +32,7 @@ import me.azraftaohid.miniclient.storage.BrowseDensity
 import me.azraftaohid.miniclient.storage.SettingsStore
 import me.azraftaohid.miniclient.storage.whileFull
 import me.azraftaohid.miniclient.ui.common.nameProblem
+import me.azraftaohid.miniclient.ui.editor.EditorLaunch
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -218,6 +223,109 @@ class BrowseViewModelTest {
     }
 
     @Test
+    fun `hide dotfiles filters entries, syncs with settings, and works with foldersFirst and filter`() {
+        save()
+        http.serve { page(".env", "b.txt", ".git/", "Sub/", "a.md") }
+        val viewModel = open()
+        val loaded = viewModel.awaitLoaded()
+        assertFalse(loaded.hideDotfiles)
+        assertEquals(2, loaded.dotfileCount)
+        assertEquals(listOf(".git", "Sub", ".env", "b.txt", "a.md"), loaded.names())
+
+        // Toggling on hides dot-prefixed files and folders without reloading, while preserving dotfileCount.
+        viewModel.setHideDotfiles(true)
+        val hidden = viewModel.await { it.hideDotfiles }
+        assertEquals(listOf("Sub", "b.txt", "a.md"), hidden.names())
+        assertEquals(2, hidden.dotfileCount)
+        assertTrue(runBlocking { settings.settings.first() }.hideDotfiles)
+
+        // Works with foldersFirst = false and filter.
+        viewModel.setSorting { it.copy(foldersFirst = false) }
+        assertEquals(listOf("b.txt", "Sub", "a.md"), viewModel.await { it.sorting?.foldersFirst == false }.names())
+        viewModel.setFilter("e")
+        assertEquals(emptyList<String>(), viewModel.state.value.names())
+        assertEquals(2, viewModel.state.value.dotfileCount)
+
+        // Changing in SettingsStore updates BrowseState and reveals matching dotfiles immediately.
+        runBlocking { settings.update { it.copy(hideDotfiles = false) } }
+        val shown = viewModel.await { !it.hideDotfiles }
+        assertEquals(listOf(".env"), shown.names())
+        assertEquals(2, shown.dotfileCount)
+        viewModel.setFilter("")
+        assertEquals(listOf(".env", "b.txt", ".git", "Sub", "a.md"), viewModel.state.value.names())
+        assertEquals(1, http.requestCount)
+    }
+
+    @Test
+    fun `upload and createFile still see hidden dotfiles for clash and draft checks`() {
+        save()
+        http.serve { page(".env", "notes.md", "a.txt") }
+        runBlocking {
+            settings.update { it.copy(hideDotfiles = true) }
+            // An unsaved draft for .env, which exists on the server but is hidden by hideDotfiles.
+            app.drafts.create(RemoteRef("a", RemotePath(listOf(".env"))), TextDocument("secret=1"))
+        }
+        val viewModel = open()
+        val loaded = viewModel.awaitLoaded()
+        assertTrue(loaded.hideDotfiles)
+        assertEquals(listOf("notes.md", "a.txt"), loaded.names())
+
+        // Uploading a file with the same name as a hidden dotfile still raises an existing-name clash.
+        val source = app.sources.add(".env", "new".toByteArray())
+        viewModel.upload(listOf(source))
+        val question = runBlocking { withTimeout(10_000) { viewModel.uploads.question.first { it != null } } }
+        assertEquals(listOf(".env"), question?.files?.map { it.name })
+        viewModel.uploads.dismiss()
+
+        // createFile sees .env in the unfiltered folder entries, so .env's draft is not treated as a new-file draft.
+        viewModel.createFile()
+        val launch = runBlocking { withTimeout(10_000) { viewModel.editor.state.first { it != null } } }
+        val opened = launch as EditorLaunch.Open
+        val draft = runBlocking { app.drafts.find(opened.draftId) }
+        assertEquals(RemotePath(listOf("notes-2.md")), draft?.path)
+    }
+
+    @Test
+    fun `folder size requests skip dotfolders while hidden and fetch them lazily when unhidden`() {
+        save()
+        val api = "/__miniserve_internal/api"
+        val sizeRequests = Collections.synchronizedList(mutableListOf<String>())
+        val folderRequests = AtomicInteger()
+        http.serve { request ->
+            if (request.method == "POST") {
+                val body = requireNotNull(request.body).utf8()
+                sizeRequests += body
+                MockResponse(body = if (".git" in body) "4.0 KiB" else "1.5 KiB")
+            } else {
+                folderRequests.incrementAndGet()
+                page("Sub/", ".git/", "a.txt", sizeApi = api)
+            }
+        }
+        runBlocking { settings.update { it.copy(hideDotfiles = true) } }
+
+        val viewModel = open()
+        val withSubSize = viewModel.await { it.folderSizes == mapOf("Sub" to "1.5 KiB") }
+        assertTrue(withSubSize.hideDotfiles)
+        assertEquals(1, folderRequests.get())
+        assertEquals(listOf("""{"DirSize":"/Sub"}"""), sizeRequests)
+
+        // Unhiding lazily fetches .git's size without reloading the folder HTML.
+        viewModel.setHideDotfiles(false)
+        val withBothSizes = viewModel.await { it.folderSizes.size == 2 }
+        assertEquals(mapOf("Sub" to "1.5 KiB", ".git" to "4.0 KiB"), withBothSizes.folderSizes)
+        assertEquals(1, folderRequests.get())
+        assertEquals(listOf("""{"DirSize":"/Sub"}""", """{"DirSize":"/.git"}"""), sizeRequests)
+
+        // Re-hiding and unhiding again does not re-request already resolved sizes.
+        viewModel.setHideDotfiles(true)
+        viewModel.await { it.hideDotfiles }
+        viewModel.setHideDotfiles(false)
+        viewModel.await { !it.hideDotfiles }
+        assertEquals(1, folderRequests.get())
+        assertEquals(2, sizeRequests.size)
+    }
+
+    @Test
     fun `an empty filter always shows everything, and no filter needs a request`() {
         save()
         http.serve { rootPage }
@@ -361,6 +469,14 @@ class BrowseViewModelTest {
             assertEquals(ServerError.CannotStore, viewModel.await { it.failure != null }.failure?.error)
         }
         assertEquals(BrowseDensity.DEFAULT, viewModel.state.value.density)
+
+        viewModel.refresh()
+        assertNull(viewModel.await { !it.isLoading && it.failure == null }.failure)
+        folder.root.resolve(SettingsStore.PATH).whileFull {
+            viewModel.setHideDotfiles(true)
+            assertEquals(ServerError.CannotStore, viewModel.await { it.failure != null }.failure?.error)
+        }
+        assertFalse(viewModel.state.value.hideDotfiles)
     }
 
     @Test

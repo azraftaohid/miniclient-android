@@ -68,6 +68,7 @@ class SettingsViewModelTest {
             viewModel.setTheme(ThemeMode.DARK)
             viewModel.setSorting { it.copy(field = SortField.SIZE) }
             viewModel.setSorting { it.copy(direction = SortDirection.DESC) }
+            viewModel.setHideDotfiles(true)
             viewModel.setBrowseDensity(BrowseDensity.COMPACT)
             viewModel.setWordWrap(true)
             viewModel.setLineNumbers(false)
@@ -76,17 +77,20 @@ class SettingsViewModelTest {
                 Settings(
                     theme = ThemeMode.DARK,
                     sorting = Sorting(SortField.SIZE, SortDirection.DESC),
+                    hideDotfiles = true,
                     browseDensity = BrowseDensity.COMPACT,
                     wordWrap = true,
                     lineNumbers = false,
                     trustUserCertificates = false,
                 ),
             )
+            viewModel.setHideDotfiles(false)
             viewModel.setTrustUserCertificates(true)
             viewModel.awaitSettings(
                 Settings(
                     theme = ThemeMode.DARK,
                     sorting = Sorting(SortField.SIZE, SortDirection.DESC),
+                    hideDotfiles = false,
                     browseDensity = BrowseDensity.COMPACT,
                     wordWrap = true,
                     lineNumbers = false,
@@ -136,6 +140,7 @@ class SettingsViewModelTest {
                     choose in listOf(
                         { viewModel.setWordWrap(true) },
                         { viewModel.setStartup(StartupBehavior.SERVERS_TAB) },
+                        { viewModel.setHideDotfiles(true) },
                         { viewModel.setTrustUserCertificates(false) },
                     )
                 ) {

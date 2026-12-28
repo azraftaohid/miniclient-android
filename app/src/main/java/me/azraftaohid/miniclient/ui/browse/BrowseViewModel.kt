@@ -82,6 +82,7 @@ data class BrowseFailure(val error: ServerError, val address: ServerAddress)
  * @property page stays visible while it is loaded again, and if that fails
  * @property pageSorting how the server sorted [page]
  * @property sorting what the user chose, or null until it has been read
+ * @property hideDotfiles whether entries starting with a dot are hidden in this folder
  * @property density how tightly folder entries are laid out
  * @property filter null while the filter bar is closed
  * @property question what the user has to decide before the folder can be loaded
@@ -97,6 +98,7 @@ data class BrowseState(
     val page: RemotePage? = null,
     val pageSorting: Sorting? = null,
     val sorting: Sorting? = null,
+    val hideDotfiles: Boolean = false,
     val density: BrowseDensity = BrowseDensity.DEFAULT,
     val filter: String? = null,
     val isLoading: Boolean = false,
@@ -107,11 +109,16 @@ data class BrowseState(
     val readme: Readme? = null,
     val action: FolderAction? = null,
 ) {
+    /** How many entries in the current folder start with a dot. */
+    val dotfileCount: Int
+        get() = (page as? RemotePage.Folder)?.entries.orEmpty().count { it.name.startsWith('.') }
+
     /** The items to show. An empty filter always means all of them (`PROT-06`). */
     fun visibleEntries(): List<RemoteEntry> {
         val entries = (page as? RemotePage.Folder)?.entries.orEmpty()
+        val shown = if (hideDotfiles) entries.filterNot { it.name.startsWith('.') } else entries
         val text = filter.orEmpty().trim()
-        val matching = if (text.isEmpty()) entries else entries.filter { it.name.contains(text, ignoreCase = true) }
+        val matching = if (text.isEmpty()) shown else shown.filter { it.name.contains(text, ignoreCase = true) }
         return if (sorting?.foldersFirst == true) matching.sortedBy { !it.isFolder } else matching
     }
 }
@@ -144,6 +151,7 @@ class BrowseViewModel(
     /** The load or connection that is running. Only this one may change what is shown (`VIEW-06`). */
     private var work: Job? = null
     private var sizing: Job? = null
+    private var dotfolderSizing: Job? = null
     private var reading: Job? = null
     private var acting: Job? = null
     private var isMarkedConnected = false
@@ -151,6 +159,7 @@ class BrowseViewModel(
     init {
         if (serverId != null) {
             viewModelScope.launch { followServer(serverId) }
+            viewModelScope.launch { followHideDotfiles() }
             viewModelScope.launch { followSorting() }
             viewModelScope.launch { followDensity() }
             viewModelScope.launch {
@@ -166,7 +175,7 @@ class BrowseViewModel(
         .distinctUntilChanged()
         .collect { server ->
             if (server == null) {
-                listOf(work, sizing, reading, acting).forEach { it?.cancel() }
+                listOf(work, sizing, dotfolderSizing, reading, acting).forEach { it?.cancel() }
                 current.update { BrowseState(isClosed = true) }
             } else {
                 current.update { it.copy(server = server) }
@@ -183,6 +192,17 @@ class BrowseViewModel(
     private suspend fun followDensity() = settings.settings.map { it.browseDensity }.distinctUntilChanged().collect { new ->
         current.update { it.copy(density = new) }
     }
+
+    private suspend fun followHideDotfiles() =
+        settings.settings.map { it.hideDotfiles }.distinctUntilChanged().collect { new ->
+            val old = current.value.hideDotfiles
+            current.update { it.copy(hideDotfiles = new) }
+            if (new) {
+                dotfolderSizing?.cancel()
+            } else if (old) {
+                loadMissingDotfolderSizes()
+            }
+        }
 
     // Loading
 
@@ -247,16 +267,36 @@ class BrowseViewModel(
 
     private fun loadSizes(id: String, page: RemotePage.Folder) {
         sizing?.cancel()
+        dotfolderSizing?.cancel()
         val api = page.sizeApiPath ?: return
-        val folders = page.entries.filter { it.isFolder }.map { page.path.child(it.name) }
-        sizing = viewModelScope.launch {
-            try {
-                files.resolveFolderSizes(id, api, folders).collect { (path, size) ->
-                    current.update { it.copy(folderSizes = it.folderSizes + (path.segments.last() to size)) }
-                }
-            } catch (_: ServerException) {
-                // The folder is usable without them.
+        val hide = current.value.hideDotfiles
+        val folders = page.entries
+            .filter { it.isFolder && (!hide || !it.name.startsWith('.')) }
+            .map { page.path.child(it.name) }
+        if (folders.isEmpty()) return
+        sizing = viewModelScope.launch { resolveSizes(id, api, folders) }
+    }
+
+    private fun loadMissingDotfolderSizes() {
+        val id = serverId ?: return
+        val page = current.value.page as? RemotePage.Folder ?: return
+        val api = page.sizeApiPath ?: return
+        val known = current.value.folderSizes
+        val missing = page.entries
+            .filter { it.isFolder && it.name.startsWith('.') && it.name !in known }
+            .map { page.path.child(it.name) }
+        if (missing.isEmpty()) return
+        dotfolderSizing?.cancel()
+        dotfolderSizing = viewModelScope.launch { resolveSizes(id, api, missing) }
+    }
+
+    private suspend fun resolveSizes(id: String, api: String, folders: List<RemotePath>) {
+        try {
+            files.resolveFolderSizes(id, api, folders).collect { (path, size) ->
+                current.update { it.copy(folderSizes = it.folderSizes + (path.segments.last() to size)) }
             }
+        } catch (_: ServerException) {
+            // The folder is usable without them.
         }
     }
 
@@ -470,6 +510,8 @@ class BrowseViewModel(
     // Sorting, density and filtering
 
     fun setSorting(change: (Sorting) -> Sorting) = updateSettings { it.copy(sorting = change(it.sorting)) }
+
+    fun setHideDotfiles(hide: Boolean) = updateSettings { it.copy(hideDotfiles = hide) }
 
     fun setDensity(density: BrowseDensity) = updateSettings { it.copy(browseDensity = density) }
 
