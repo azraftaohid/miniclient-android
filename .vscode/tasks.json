@@ -62,10 +62,10 @@
       "problemMatcher": []
     },
     {
-      "label": "Android: Build Signed Release APK (No Install)",
+      "label": "Android: Build GitHub Release (APK & Checksum)",
       "type": "shell",
       "command": "bash",
-      "args": ["${workspaceFolder}/scripts/install-release.sh", "--no-install"],
+      "args": ["${workspaceFolder}/scripts/build-release.sh"],
       "options": {
         "cwd": "${workspaceFolder}"
       },
