@@ -3,9 +3,14 @@ package me.azraftaohid.miniclient.ui.browse
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isNotSelected
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -79,10 +84,15 @@ class BrowseTest {
     private suspend fun deleteServers() =
         app.graph.servers.servers.first().forEach { app.graph.serverRemover.remove(it.id) }
 
-    private fun folderPage(path: String): MockResponse {
-        val rows = (0 until 60).joinToString("") {
-            val name = "d%02d".format(it)
-            """<tr class="entry-type-directory"><td><a class="directory" href="$path$name/">$name/</a></td></tr>"""
+    private fun folderPage(path: String): MockResponse = page(
+        path,
+        (0 until 60).map { "d%02d/".format(it) },
+    )
+
+    private fun page(path: String, entries: List<String>): MockResponse {
+        val rows = entries.joinToString("") { name ->
+            val kind = if (name.endsWith("/")) "directory" else "file"
+            """<tr class="entry-type-$kind"><td><a class="$kind" href="$path$name">$name</a></td></tr>"""
         }
         val root = if (path == "/") "" else "<a href=\"/\">nas</a>/"
         return MockResponse.Builder().setHeader("Content-Type", "text/html")
@@ -292,6 +302,113 @@ class BrowseTest {
             assertEquals(compactHeight, boundsOf("d01").height, 1f)
             click("sort_button")
             waitFor(hasTestTag("density_compact") and isSelected())
+        }
+    }
+
+    @Test
+    fun hideDotfilesTogglesWithoutReloadShowsEmptyStateAndSyncsWithSettings() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (val path = request.url.encodedPath) {
+                "/" -> page(path, listOf("docs/", "only-dots/", ".git/", ".env", "readme.txt"))
+                "/docs/" -> page(path, listOf("guide.txt"))
+                "/only-dots/" -> page(path, listOf(".secret/", ".hidden"))
+                else -> MockResponse(code = 404)
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForDepth(0)
+            waitFor(hasTestTag("entry_.env"))
+            waitFor(hasTestTag("entry_.git"))
+            waitFor(hasTestTag("entry_readme.txt"))
+            val requestsBefore = server.requestCount
+
+            // Root has 2 dotfiles; SortMenu shows the count and toggling hides them without reloading.
+            click("sort_button")
+            waitFor(hasTestTag("hide_dotfiles") and hasText("Hide dotfiles (2)"))
+            compose.onNode(hasTestTag("hide_dotfiles")).assertIsNotSelected()
+
+            click("hide_dotfiles")
+            compose.waitUntil(TIMEOUT) {
+                !exists(hasTestTag("entry_.env")) && !exists(hasTestTag("entry_.git"))
+            }
+            waitFor(hasTestTag("entry_readme.txt"))
+            compose.waitUntil(TIMEOUT) {
+                runBlocking { app.graph.settings.settings.first().hideDotfiles }
+            }
+            assertEquals("Hiding dotfiles must not reload the folder", requestsBefore, server.requestCount)
+
+            // Toggling off restores dotfiles without reloading.
+            click("sort_button")
+            waitFor(hasTestTag("hide_dotfiles") and hasText("Hide dotfiles (2)") and isSelected())
+            click("hide_dotfiles")
+            waitFor(hasTestTag("entry_.env"))
+            waitFor(hasTestTag("entry_.git"))
+            compose.waitUntil(TIMEOUT) {
+                runBlocking { !app.graph.settings.settings.first().hideDotfiles }
+            }
+            assertEquals("Showing dotfiles must not reload the folder", requestsBefore, server.requestCount)
+
+            // Enable again, then open a dotfile-only subfolder to verify the hidden-dotfiles empty state.
+            click("sort_button")
+            waitFor(hasTestTag("hide_dotfiles") and isNotSelected())
+            click("hide_dotfiles")
+            compose.waitUntil(TIMEOUT) { !exists(hasTestTag("entry_.env")) }
+            assertEquals(requestsBefore, server.requestCount)
+
+            click("entry_only-dots")
+            waitForDepth(1)
+            waitFor(hasTestTag("browse_empty") and hasText("2 hidden dotfiles in this folder."))
+
+            // Subfolder with no dotfiles shows plain "Hide dotfiles" without a count.
+            click("browse_up")
+            waitForDepth(0)
+            click("entry_docs")
+            waitForDepth(1)
+            waitFor(hasTestTag("entry_guide.txt"))
+            click("sort_button")
+            waitFor(hasTestTag("hide_dotfiles") and hasText("Hide dotfiles") and isSelected())
+            // Close the menu by clicking an already-selected sort option, then return to root.
+            click("sort_name")
+            click("browse_up")
+            waitForDepth(0)
+
+            // Two-way sync with Settings: Settings reflects Browse's toggle, and toggling there updates Browse.
+            click("nav_settings")
+            waitFor(hasTestTag("settings_list"))
+            compose.onNode(hasTestTag("settings_list")).performScrollToNode(hasTestTag("hide_dotfiles"))
+            waitFor(hasTestTag("hide_dotfiles"))
+            compose.onNode(hasTestTag("hide_dotfiles")).assertIsOn()
+
+            click("hide_dotfiles")
+            compose.onNode(hasTestTag("hide_dotfiles")).assertIsOff()
+            compose.waitUntil(TIMEOUT) {
+                runBlocking { !app.graph.settings.settings.first().hideDotfiles }
+            }
+
+            click("nav_browse")
+            waitForDepth(0)
+            waitFor(hasTestTag("entry_.env"))
+            waitFor(hasTestTag("entry_.git"))
+            click("sort_button")
+            waitFor(hasTestTag("hide_dotfiles") and hasText("Hide dotfiles (2)") and isNotSelected())
+            click("sort_name")
+
+            click("nav_settings")
+            waitFor(hasTestTag("settings_list"))
+            compose.onNode(hasTestTag("settings_list")).performScrollToNode(hasTestTag("hide_dotfiles"))
+            click("hide_dotfiles")
+            compose.onNode(hasTestTag("hide_dotfiles")).assertIsOn()
+            compose.waitUntil(TIMEOUT) {
+                runBlocking { app.graph.settings.settings.first().hideDotfiles }
+            }
+
+            click("nav_browse")
+            waitForDepth(0)
+            compose.waitUntil(TIMEOUT) {
+                !exists(hasTestTag("entry_.env")) && !exists(hasTestTag("entry_.git"))
+            }
+            click("sort_button")
+            waitFor(hasTestTag("hide_dotfiles") and hasText("Hide dotfiles (2)") and isSelected())
         }
     }
 

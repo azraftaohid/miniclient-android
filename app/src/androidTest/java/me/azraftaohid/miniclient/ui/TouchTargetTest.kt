@@ -248,7 +248,14 @@ class TouchTargetTest {
         check("Folder", "filter_toggle", "sort_button", "browse_refresh", "folder_actions", "menu_notes.txt")
 
         click("sort_button")
-        check("Sort menu", "sort_name", "density_compact", "density_default", "density_comfortable")
+        check(
+            "Sort menu",
+            "sort_name",
+            "hide_dotfiles",
+            "density_compact",
+            "density_default",
+            "density_comfortable",
+        )
         click("sort_name")
 
         click("filter_toggle")
@@ -373,6 +380,7 @@ class TouchTargetTest {
         check("Settings")
         for (tag in listOf(
             "folders_first",
+            "hide_dotfiles",
             "density_compact",
             "density_default",
             "density_comfortable",
