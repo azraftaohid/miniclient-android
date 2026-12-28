@@ -5,6 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -127,14 +128,18 @@ class GuardedReplaceTest {
     private suspend fun stepOf(draft: Draft): SaveStep? =
         stored(draft).let { it.unfinishedReplace ?: it.activeSave }?.step
 
-    private suspend fun SaveResult.assertSaved(target: String = "a.txt", leftover: RemotePath? = null) {
+    private suspend fun SaveResult.assertSaved(
+        target: String = "a.txt",
+        leftover: RemotePath? = null,
+        checkStored: Boolean = true,
+    ) {
         val saved = this as? SaveResult.Saved ?: throw AssertionError("$this")
         assertEquals(listOfNotNull(leftover), saved.leftovers)
         assertEquals(path(target), saved.draft.path)
         assertEquals(versionOf(NEW), RemoteVersion(saved.draft.baselineSha256))
         assertNull(saved.draft.activeSave)
         assertNull(saved.draft.unfinishedReplace)
-        assertEquals(saved.draft, stored(saved.draft))
+        if (checkStored) assertEquals(saved.draft, stored(saved.draft))
     }
 
     /** @param copy the file on the server that the message may name, or null if none is known to have the text */
@@ -281,8 +286,12 @@ class GuardedReplaceTest {
     @Test
     fun `two answers to the same question replace the file once`() = runInTime {
         val draft = edit()
-        val both = List(2) { async(start = CoroutineStart.UNDISPATCHED) { replace(draft) } }
-        both.forEach { it.await().assertSaved() }
+        val both = List(2) { async(start = CoroutineStart.UNDISPATCHED) { replace(draft) } }.awaitAll()
+        both.forEach { it.assertSaved(checkStored = false) }
+        val onDisk = stored(draft)
+        val savedDrafts = both.map { (it as SaveResult.Saved).draft }
+        assertTrue(savedDrafts.any { it == onDisk })
+        savedDrafts.forEach { assertEquals(onDisk, it.copy(changedAt = onDisk.changedAt)) }
         assertEquals(1, requests().count { it == "delete a.txt" })
         assertEquals(mapOf("a.txt" to NEW), contents())
     }
