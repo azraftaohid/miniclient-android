@@ -338,7 +338,7 @@ class ApprovedCertificateTest {
     @Test
     fun `external client ignores custom and user CAs`() {
         val customCa = HeldCertificate.Builder().certificateAuthority(0).commonName("Private CA").build()
-        val leaf = issuedBy(customCa, "localhost", "127.0.0.1")
+        val leaf = issuedBy(customCa, "localhost", "127.0.0.1", "::1")
         val server = serve(leaf)
         val clients = HttpClients()
         clients.updateAdditionalAuthorities(listOf(customCa.certificate))
@@ -346,14 +346,19 @@ class ApprovedCertificateTest {
         // Saved-server client trusts customCa.
         assertConnects(api(server, clients = clients))
 
+        // Dial the single bound loopback IP so dual-stack "localhost" (::1 + 127.0.0.1) does not fail first with ConnectException.
+        val boundHost = requireNotNull(InetAddress.getByName(server.hostName).hostAddress)
+        val directUrl = server.url("/a.txt").newBuilder().host(boundHost).build()
+
         // External client (for Markdown images, etc.) trusts platform CAs ONLY.
         assertThrows(SSLHandshakeException::class.java) {
-            clients.external.newCall(Request.Builder().url(server.url("/a.txt")).build()).execute().close()
+            clients.external.newCall(Request.Builder().url(directUrl).build()).execute().close()
         }
         assertEquals(
             ServerError.ConnectionLost,
-            serverErrorOf { clients.readExternalImage(server.url("/a.txt").toString(), 100) },
+            serverErrorOf { clients.readExternalImage(directUrl.toString(), 100) },
         )
+        assertEquals(1, server.requestCount)
     }
 
     @Test

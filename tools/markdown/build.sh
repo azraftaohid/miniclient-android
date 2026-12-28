@@ -10,13 +10,17 @@ case "${1:-}" in
 esac
 command -v npm >/dev/null || { echo "Node.js is needed. See docs/TARGET_BLUEPRINT.md, section 7.1" >&2; exit 1; }
 
-if ! cat package.json package-lock.json | cmp -s - node_modules/.installed; then
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+cat package.json package-lock.json > "$work/installed"
+if [ ! -f node_modules/.installed ] || ! cmp -s "$work/installed" node_modules/.installed; then
   npm ci --ignore-scripts --no-audit --no-fund --cache .npm-cache
-  cat package.json package-lock.json > node_modules/.installed
+  cp "$work/installed" node_modules/.installed
 fi
 
-fresh=$(mktemp -d)
-trap 'rm -rf "$fresh"' EXIT
+fresh="$work/fresh"
+mkdir "$fresh"
 node build.js "$fresh"
 
 if [ "${1:-}" = --check ]; then
